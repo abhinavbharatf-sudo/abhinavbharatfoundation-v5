@@ -21,8 +21,8 @@ jobs:
     with:
       app_env: production
       artifact_name: abf-main-spa-${{ github.sha }}
+      vite_api_base_url: ${{ vars.VITE_API_BASE_URL }}
+      vite_supabase_url: ${{ vars.VITE_SUPABASE_URL }}
+      vite_turnstile_site_key: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
     secrets:
-      VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
-      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-      VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
