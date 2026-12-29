@@ -1,0 +1,81 @@
+# ABF Unified CI/CD v2 — Main Website MANUAL Rollback Workflow (abfindiagov.org)
+# Manual workflow_dispatch ONLY. Gated by production-main Required Reviewer.
+# Strictly independent from Careers Portal. Fail-closed confirmation required.
+name: Main Website Rollback (abfindiagov.org) (v2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_archive:
+        description: 'Exact filename under /home/abhinavb/backups/ (e.g. main-backup-20261229-145000-fd7fa55d1de2.tar.gz)'
+        required: true
+        type: string
+      confirm_rollback:
+        description: 'Type ROLLBACK-MAIN-LIVE to confirm Main Website rollback (default: blocked)'
+        required: false
+        type: string
+        default: 'BLOCKED'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-main
+  cancel-in-progress: false
+
+jobs:
+  rollback-main:
+    name: Rollback Main Website (production-main)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-main
+    env:
+      SITE_KEY: main
+      TARGET_DOCROOT: /home/abhinavb/public_html
+      BACKUP_DIR: /home/abhinavb/backups
+      BACKUP_FILE: ${{ inputs.backup_archive }}
+      CONFIRM_ROLLBACK: ${{ inputs.confirm_rollback }}
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+
+    steps:
+      - name: Checkout rollback script
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Fail-closed rollback confirmation & archive name validation
+        run: |
+          set -euo pipefail
+          if [ "${CONFIRM_ROLLBACK:-BLOCKED}" != "ROLLBACK-MAIN-LIVE" ]; then
+            echo "::error::Main rollback blocked — explicit ROLLBACK-MAIN-LIVE confirmation not provided."
+            exit 1
+          fi
+          if ! echo "$BACKUP_FILE" | grep -Eq '^main-backup-[A-Za-z0-9._-]+\.tar\.gz$'; then
+            echo "::error::Invalid Main backup archive filename: $BACKUP_FILE"
+            exit 1
+          fi
+
+      - name: Configure strict SSH (pinned known_hosts)
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_ed25519
+          chmod 600 ~/.ssh/deploy_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Execute verified rollback for Main Website only
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-i "$HOME/.ssh/deploy_ed25519" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes -o ConnectTimeout=15)
+          trap 'rm -f "$HOME/.ssh/deploy_ed25519" "$HOME/.ssh/known_hosts"' EXIT
+          scp -P "$SSH_PORT" -i "$HOME/.ssh/deploy_ed25519" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes \
+            deployment/rollback.sh deployment/verify-live.sh "${SSH_USER}@${SSH_HOST}:/home/abhinavb/"
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
+            "DRY_RUN=false CONFIRM_PROD_MUTATION=YES_I_APPROVE bash /home/abhinavb/rollback.sh main '${BACKUP_DIR}/${BACKUP_FILE}' '${TARGET_DOCROOT}'"
+
+      - name: Cleanup ephemeral SSH key
+        if: always()
+        run: rm -f "$HOME/.ssh/deploy_ed25519" "$HOME/.ssh/known_hosts"

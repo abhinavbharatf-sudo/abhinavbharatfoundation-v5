@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# restore-supabase-db.sh — Safe PostgreSQL restore with mandatory SHA-256 check,
+# TOC validation, DRY_RUN default, and Production write protection.
+set -euo pipefail
+
+ARCHIVE="${1:?Usage: restore-supabase-db.sh <backup.dump> <target_db_url_env>}"
+TARGET_URL_ENV="${2:-ISOLATED_RESTORE_DB_URL}"
+DRY_RUN="${DRY_RUN:-true}"
+CONFIRM_RESTORE="${CONFIRM_RESTORE:-NO}"
+ALLOW_PRODUCTION_RESTORE="${ALLOW_PRODUCTION_RESTORE:-NO}"
+
+test -f "$ARCHIVE" || { echo "ERROR: backup archive not found: $ARCHIVE" >&2; exit 1; }
+test -f "${ARCHIVE}.sha256" || { echo "ERROR: mandatory checksum file missing: ${ARCHIVE}.sha256" >&2; exit 1; }
+
+(cd -- "$(dirname -- "$ARCHIVE")" && sha256sum -c -- "$(basename -- "${ARCHIVE}.sha256")")
+TOC_LINES="$(pg_restore --list "$ARCHIVE" | wc -l | tr -d ' ')"
+[[ "$TOC_LINES" -gt 0 ]] || { echo "ERROR: invalid or empty backup TOC" >&2; exit 1; }
+
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[DRY-RUN] Verified $ARCHIVE ($TOC_LINES TOC lines). Would restore using env var '$TARGET_URL_ENV'."
+  exit 0
+fi
+
+TARGET_URL="${!TARGET_URL_ENV:-}"
+[[ -n "$TARGET_URL" ]] || { echo "ERROR: target env var '$TARGET_URL_ENV' is unset" >&2; exit 1; }
+
+# Hard fail-closed guard against accidental Production restore
+if [[ "$TARGET_URL" == *"ehqpudikkkedgmsvycks"* && "$ALLOW_PRODUCTION_RESTORE" != "YES_I_APPROVE_PROD_RESTORE" ]]; then
+  echo "ERROR: refusing restore into Production ehqpudikkkedgmsvycks without explicit ALLOW_PRODUCTION_RESTORE=YES_I_APPROVE_PROD_RESTORE" >&2
+  exit 1
+fi
+
+[[ "$CONFIRM_RESTORE" == "YES_I_APPROVE" ]] || {
+  echo "ERROR: restore blocked — set CONFIRM_RESTORE=YES_I_APPROVE explicitly" >&2
+  exit 1
+}
+
+pg_restore --no-owner --no-acl --clean --if-exists --dbname="$TARGET_URL" "$ARCHIVE"
+echo "OK: restored $ARCHIVE ($TOC_LINES TOC entries) into target referenced by $TARGET_URL_ENV"
