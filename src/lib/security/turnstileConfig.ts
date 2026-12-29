@@ -21,7 +21,7 @@ export const CLOUDFLARE_TURNSTILE_TEST_SECRETS = [
 
 export type TurnstileRuntimeMode = 'development' | 'staging' | 'production';
 
-const PRODUCTION_REF = 'dmtetjahbxedugszztla';
+const PRODUCTION_REF = 'ehqpudikkkedgmsvycks'; // Exact 20-char ABF ENTERPRISES PLATFORM PRODUCTION ref
 const STAGING_REF = 'vlpschmvotaunsxcunnn';
 
 export function isTurnstileTestSitekey(sitekey: string): boolean {
