@@ -36,16 +36,27 @@ fi
 }
 
 test ! -L "$DOCROOT" || { echo "ERROR: refusing to deploy through symlink DOCROOT" >&2; exit 1; }
-rm -rf -- "$STAGE_DIR" && mkdir -p -- "$STAGE_DIR"
+case "$STAGE_DIR" in
+  /home/abhinavb/staging-main|/home/abhinavb/staging-careers) ;;
+  *) echo "ERROR: STAGE_DIR '$STAGE_DIR' rejected (must be /home/abhinavb/staging-main or /home/abhinavb/staging-careers)" >&2; exit 1 ;;
+esac
+mkdir -p -- "$STAGE_DIR"
+find "$STAGE_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 tar -xzf "$ARCHIVE" -C "$STAGE_DIR"
 test -f "$STAGE_DIR/index.html" || { echo "ERROR: staging index.html missing" >&2; exit 1; }
 
-rsync -a --delete-after \
+# Non-destructive rsync only: NO --delete, NO --delete-after, NO --delete-excluded, NO symlink traversal.
+rsync -rt --no-owner --no-group --no-links \
   --exclude='.htaccess' \
   --exclude='cgi-bin/' \
   --exclude='.well-known/' \
   --exclude='php.ini' \
   --exclude='.user.ini' \
+  --exclude='.env*' \
+  --exclude='*.map' \
+  --exclude='candidate-portal-preview.html' \
+  --exclude='preview-step1-master-profile.html' \
+  --exclude='test-step2-verification.html' \
   "$STAGE_DIR/" "$DOCROOT/"
 
-echo "OK: deployed $ARCHIVE to $DOCROOT (hosting config preserved)"
+echo "OK: deployed $ARCHIVE non-destructively to $DOCROOT (hosting config & unrelated files preserved)"

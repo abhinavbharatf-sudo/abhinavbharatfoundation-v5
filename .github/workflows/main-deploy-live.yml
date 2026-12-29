@@ -1,0 +1,172 @@
+# ABF Unified CI/CD v2 — Main Website LIVE SSH/Rsync Deployment (abfindiagov.org)
+# Manual workflow_dispatch ONLY. Gated by production-main Required Reviewer.
+# Strictly non-destructive rsync (NO --delete). Strict SSH host-key verification.
+name: Main Website Deploy LIVE (abfindiagov.org) (v2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_live_deploy:
+        description: 'Type DEPLOY-MAIN-LIVE to confirm live Main Website deployment (default: blocked)'
+        required: false
+        type: string
+        default: 'BLOCKED'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      app_env: production
+      artifact_name: abf-main-live-${{ github.sha }}
+      vite_api_base_url: ${{ vars.VITE_API_BASE_URL }}
+      vite_supabase_url: ${{ vars.VITE_SUPABASE_URL }}
+      vite_turnstile_site_key: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+    secrets:
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+  deploy-main-live:
+    name: Deploy Main Website (production-main)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production-main
+    env:
+      TARGET_DOMAIN: https://abfindiagov.org
+      TARGET_DOCROOT: /home/abhinavb/public_html
+      TARGET_STAGE: /home/abhinavb/staging-main
+      BACKUP_DIR: /home/abhinavb/backups
+      MIN_FREE_MB: '5120'
+      CONFIRM_LIVE_DEPLOY: ${{ inputs.confirm_live_deploy }}
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+
+    steps:
+      - name: Fail-closed live deployment confirmation gate
+        run: |
+          set -euo pipefail
+          if [ "${CONFIRM_LIVE_DEPLOY:-BLOCKED}" != "DEPLOY-MAIN-LIVE" ]; then
+            echo "::error::Main live deployment blocked — explicit DEPLOY-MAIN-LIVE confirmation not provided."
+            exit 1
+          fi
+          for v in SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::Missing required environment secret: $v"
+              exit 1
+            fi
+          done
+
+      - name: Download immutable build artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4 (verified via git ls-remote)
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: downloaded-artifact
+
+      - name: Verify archive SHA-256 integrity
+        run: |
+          set -euo pipefail
+          cd downloaded-artifact
+          sha256sum -c abf-release.tar.gz.sha256
+          echo "Release manifest contents:"
+          tar -tzf abf-release.tar.gz | sort
+
+      - name: Configure strict SSH (pinned known_hosts, no StrictHostKeyChecking=no)
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_ed25519
+          chmod 600 ~/.ssh/deploy_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          ssh-keygen -lf ~/.ssh/known_hosts -E sha256
+
+      - name: Backup, verify, and deploy Main Website (non-destructive rsync)
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          TS="$(date -u +%Y%m%d-%H%M%S)"
+          REMOTE_ARCHIVE="/home/abhinavb/tmp-main-${TS}-${SHORT_SHA}.tar.gz"
+          REMOTE_BACKUP="${BACKUP_DIR}/main-backup-${TS}-${SHORT_SHA}.tar.gz"
+          SSH_OPTS=(-i "$HOME/.ssh/deploy_ed25519" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes -o ConnectTimeout=15)
+
+          trap 'rm -f "$HOME/.ssh/deploy_ed25519"' EXIT
+
+          # 1. Upload allowlisted release archive to isolated temp path
+          scp -P "$SSH_PORT" -i "$HOME/.ssh/deploy_ed25519" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes \
+            downloaded-artifact/abf-release.tar.gz "${SSH_USER}@${SSH_HOST}:${REMOTE_ARCHIVE}"
+
+          # 2. Pre-deploy space guard, timestamped backup, integrity check, non-destructive rsync
+          LOCAL_SHA256="$(awk '{print $1}' downloaded-artifact/abf-release.tar.gz.sha256)"
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" bash -s -- "$REMOTE_ARCHIVE" "$LOCAL_SHA256" "$TARGET_DOCROOT" "$TARGET_STAGE" "$BACKUP_DIR" "$REMOTE_BACKUP" "$MIN_FREE_MB" << 'EOF'
+            set -euo pipefail
+            REMOTE_ARCHIVE="$1"; LOCAL_SHA256="$2"; DOCROOT="$3"; STAGE="$4"; BDIR="$5"; RBAK="$6"; MIN_MB="$7"
+
+            [[ "$DOCROOT" == "/home/abhinavb/public_html" ]] || { echo "ERROR: DOCROOT mismatch" >&2; exit 1; }
+            [[ "$STAGE" == "/home/abhinavb/staging-main" ]] || { echo "ERROR: STAGE mismatch" >&2; exit 1; }
+            test ! -L "$DOCROOT" || { echo "ERROR: symlink DOCROOT refused" >&2; exit 1; }
+
+            # Verify uploaded archive SHA-256 on server
+            REMOTE_SHA256="$(sha256sum "$REMOTE_ARCHIVE" | awk '{print $1}')"
+            [[ "$REMOTE_SHA256" == "$LOCAL_SHA256" ]] || { echo "ERROR: archive SHA-256 mismatch" >&2; exit 1; }
+
+            # Free-space check + timestamped pre-deploy backup
+            mkdir -p -- "$BDIR"
+            AVAIL_MB="$(df -Pm "$BDIR" | awk 'NR==2 {print $4}')"
+            [[ "$AVAIL_MB" -ge "$MIN_MB" ]] || { echo "ERROR: low disk space (${AVAIL_MB}MB < ${MIN_MB}MB)" >&2; exit 1; }
+            tar -czf "${RBAK}.tmp" -C "$DOCROOT" .
+            tar -tzf "${RBAK}.tmp" >/dev/null
+            mv -- "${RBAK}.tmp" "$RBAK"
+            sha256sum "$RBAK" > "${RBAK}.sha256"
+            echo "BACKUP_OK=$RBAK"
+
+            # Stage and verify index.html
+            mkdir -p -- "$STAGE"
+            find "$STAGE" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+            tar -xzf "$REMOTE_ARCHIVE" -C "$STAGE"
+            test -f "$STAGE/index.html" || { echo "ERROR: staging index.html missing" >&2; exit 1; }
+
+            # Non-destructive rsync ONLY (NO --delete, NO --delete-after, NO --delete-excluded)
+            rsync -rt --no-owner --no-group --no-links \
+              --exclude='.htaccess' \
+              --exclude='cgi-bin/' \
+              --exclude='.well-known/' \
+              --exclude='php.ini' \
+              --exclude='.user.ini' \
+              --exclude='.env*' \
+              --exclude='*.map' \
+              --exclude='candidate-portal-preview.html' \
+              --exclude='preview-step1-master-profile.html' \
+              --exclude='test-step2-verification.html' \
+              "$STAGE/" "$DOCROOT/"
+
+            rm -f -- "$REMOTE_ARCHIVE"
+            echo "DEPLOY_OK=$DOCROOT"
+          EOF
+
+      - name: Post-deploy live HTTP 200 / 404 smoke verification
+        run: |
+          set -euo pipefail
+          for p in / /careers /district-partner /contact; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 20 "${TARGET_DOMAIN}${p}")
+            echo "GET ${TARGET_DOMAIN}${p} -> HTTP $code"
+            [ "$code" -eq 200 ] || { echo "::error::Expected HTTP 200 for ${p}, got $code"; exit 1; }
+          done
+          miss=$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 20 "${TARGET_DOMAIN}/assets/does-not-exist.js")
+          echo "GET ${TARGET_DOMAIN}/assets/does-not-exist.js -> HTTP $miss (expect 404)"
+          [ "$miss" -eq 404 ] || { echo "::error::Expected HTTP 404 for missing asset, got $miss"; exit 1; }
+          sha_body=$(curl -sS --connect-timeout 10 --max-time 20 "${TARGET_DOMAIN}/RELEASE_SHA.txt")
+          echo "LIVE_RELEASE_SHA=${sha_body}"
+          [ "$sha_body" = "$GITHUB_SHA" ] || { echo "::error::Live RELEASE_SHA mismatch"; exit 1; }
+
+      - name: Cleanup local ephemeral SSH key
+        if: always()
+        run: rm -f "$HOME/.ssh/deploy_ed25519" "$HOME/.ssh/known_hosts"
