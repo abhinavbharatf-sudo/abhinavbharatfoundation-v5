@@ -13,8 +13,10 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { IsoIcon, IafIcon } from '../layout/OfficialEmblems';
+import { resolvePortalSurface } from '../../lib/config/hostnameRouting';
 
 const Footer = () => {
+  const isMainDomain = resolvePortalSurface() === 'under_construction';
   const quickLinks = [
     { label: 'About Us', path: '/about' },
     { label: 'Our Programmes', path: '/projects' },
@@ -61,15 +63,15 @@ const Footer = () => {
                 <div className="font-bold text-white text-lg tracking-tight">
                   ABHINAV BHARAT FOUNDATION
                 </div>
-                <div className="text-xs text-primary-400 font-medium uppercase tracking-wider">
-                  Registered Under Companies Act, 2013
+                <div className="text-xs text-primary-400 font-medium tracking-wide">
+                  Registered with Ministry of Corporate Affairs, Govt. of India
                 </div>
               </div>
             </Link>
 
             <p className="text-sm text-primary-400 leading-relaxed mb-6 max-w-md">
               Empowering communities through innovation, agriculture, and sustainable development.
-              Working towards a self-reliant and prosperous rural Maharashtra since 2015.
+              Working towards a self-reliant and prosperous rural Maharashtra since 2016.
             </p>
 
             <div className="space-y-3 text-sm">
@@ -77,13 +79,13 @@ const Footer = () => {
                 <Mail className="w-4 h-4" />
                 info@abhinavbharatfoundation.org
               </a>
-              <a href="tel:+911800123456" className="flex items-center gap-2.5 text-primary-300 hover:text-white transition-colors">
+              <a href="tel:+919075510234" className="flex items-center gap-2.5 text-primary-300 hover:text-white transition-colors">
                 <Phone className="w-4 h-4" />
-                1800-123-456 (Toll Free)
+                +91 9075510234
               </a>
               <div className="flex items-start gap-2.5 text-primary-300">
-                <MapPin className="w-4 h-4 mt-0.5" />
-                <span>Foundation House, Sector 15, Hinjewadi,<br />Pune, Maharashtra 411057</span>
+                <MapPin className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>B-1, 602, Radhaswami Residency, Katemanivali,<br />Kalyan, Thane (Mumbai)– 421306, Maharashtra.</span>
               </div>
             </div>
           </div>
@@ -96,13 +98,23 @@ const Footer = () => {
             <ul className="space-y-2.5">
               {quickLinks.map((link) => (
                 <li key={link.path}>
-                  <Link
-                    to={link.path}
-                    className="inline-flex items-center gap-1 text-sm text-primary-300 hover:text-white transition-colors group"
-                  >
-                    <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 -ml-3 group-hover:ml-0 transition-all" />
-                    {link.label}
-                  </Link>
+                  {isMainDomain && link.path === '/careers' ? (
+                    <a
+                      href="https://careers.abfindiagov.org/careers"
+                      className="inline-flex items-center gap-1 text-sm text-primary-300 hover:text-white transition-colors group"
+                    >
+                      <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 -ml-3 group-hover:ml-0 transition-all" />
+                      {link.label}
+                    </a>
+                  ) : (
+                    <Link
+                      to={link.path}
+                      className="inline-flex items-center gap-1 text-sm text-primary-300 hover:text-white transition-colors group"
+                    >
+                      <ChevronRight className="w-3 h-3 opacity-0 group-hover:opacity-100 -ml-3 group-hover:ml-0 transition-all" />
+                      {link.label}
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
@@ -183,7 +195,7 @@ const Footer = () => {
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="text-xs text-primary-500 text-center md:text-left">
               © {new Date().getFullYear()} Abhinav Bharat Foundation. All rights reserved.
-              <span className="ml-2">Registered under Companies Act, 2013.</span>
+              <span className="ml-2">Registered with Ministry of Corporate Affairs, Govt. of India</span>
             </div>
 
             <div className="flex items-center gap-3">

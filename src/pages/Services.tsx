@@ -25,7 +25,7 @@ const services = [
     color: 'primary',
     features: ['Document Assistance', 'Scheme Applications', 'Digital Services', 'Certificate Processing', 'Grievance Redressal', 'RTI Support'],
     availability: 'Mon-Sat, 9 AM - 6 PM',
-    contact: '1800-123-456',
+    contact: '+91 9075510234',
   },
   {
     id: 'agriculture',
@@ -232,7 +232,7 @@ const Services = () => {
 
           <div className="grid md:grid-cols-4 gap-6">
             {[
-              { icon: Phone, title: 'Call Helpline', desc: '1800-123-456 (Toll Free)' },
+              { icon: Phone, title: 'Call Helpline', desc: '+91 9075510234' },
               { icon: MapPin, title: 'Visit Center', desc: '156 district offices' },
               { icon: FileText, title: 'Online Portal', desc: 'Apply from anywhere' },
               { icon: QrCode, title: 'QR Points', desc: '12,500+ locations' },
@@ -273,9 +273,9 @@ const Services = () => {
               and we'll connect you with the right support.
             </p>
             <div className="flex flex-wrap justify-center gap-4">
-              <a href="tel:1800123456" className="btn-primary bg-white text-primary-900 hover:bg-primary-100">
+              <a href="tel:+919075510234" className="btn-primary bg-white text-primary-900 hover:bg-primary-100">
                 <Phone className="w-4 h-4 mr-2" />
-                Call Now: 1800-123-456
+                Call Now: +91 9075510234
               </a>
               <Link to="/contact" className="btn-secondary border-white text-white hover:bg-white/10">
                 Visit Contact Page

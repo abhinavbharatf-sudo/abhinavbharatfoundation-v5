@@ -14,9 +14,9 @@ import {
 
 const offices = [
   {
-    name: 'Head Office - Pune',
-    address: 'Foundation House, Sector 15, Hinjewadi, Pune, Maharashtra 411057',
-    phone: '020-4567890',
+    name: 'Head Office - Kalyan, Thane',
+    address: 'B-1, 602, Radhaswami Residency, Katemanivali, Kalyan, Thane (Mumbai)– 421306, Maharashtra.',
+    phone: '+91 9075510234',
     email: 'pune@abhinavbharatfoundation.org',
     hours: 'Mon-Sat, 9 AM - 6 PM',
   },
@@ -105,7 +105,7 @@ const Contact = () => {
         <div className="container-premium">
           <div className="grid md:grid-cols-4 gap-6">
             {[
-              { icon: Phone, label: 'Call Us', value: '1800-123-456', subtext: 'Toll Free' },
+              { icon: Phone, label: 'Call Us', value: '+91 9075510234', subtext: 'Official Contact' },
               { icon: Mail, label: 'Email Us', value: 'info@abhinavbharatfoundation.org', subtext: '24-48 hr response' },
               { icon: MapPin, label: 'Visit Us', value: '156 District Offices', subtext: 'Across Maharashtra' },
               { icon: Clock, label: 'Working Hours', value: 'Mon-Sat', subtext: '9 AM - 6 PM' },

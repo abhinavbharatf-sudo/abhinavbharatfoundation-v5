@@ -177,7 +177,7 @@ const Impact = () => {
             <div className="p-8 md:p-10 lg:p-12 text-center">
               <div className="text-4xl md:text-5xl lg:text-6xl font-bold text-white mb-3">11+</div>
               <div className="text-sm text-primary-300 uppercase tracking-wider font-medium">Years Active</div>
-              <div className="text-xs text-primary-400 mt-1">Since 2015</div>
+              <div className="text-xs text-primary-400 mt-1">Since 2016</div>
             </div>
             <div className="p-8 md:p-10 lg:p-12 text-center">
               <div className="text-4xl md:text-5xl lg:text-6xl font-bold text-white mb-3">8.5 Lakh+</div>

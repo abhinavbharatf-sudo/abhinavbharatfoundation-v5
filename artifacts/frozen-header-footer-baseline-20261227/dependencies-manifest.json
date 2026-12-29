@@ -1,0 +1,44 @@
+{
+  "baselineId": "frozen-header-footer-baseline-20261227",
+  "capturedAt": "2026-12-27T20:01:00+05:30",
+  "sourceWorkspace": "E:\\project-bolt-sb1-qsboyjjv\\disposable-workspace\\security-consolidation-wt\\project",
+  "gitHeadHeaderSource": "HEAD:src/components/layout/Header.tsx (blob ea06562)",
+  "files": [
+    {
+      "path": "original-header/Header.tsx",
+      "source": "HEAD:src/components/layout/Header.tsx",
+      "sha256": "E4EB66BA4C123F7C93083E713AA92CDA3421DA2189533729BECB8E9A03A2ED2B",
+      "dependencies": ["react", "react-router-dom", "framer-motion", "lucide-react", "./TopInfoBar", "./OfficialEmblems"]
+    },
+    {
+      "path": "original-footer/Footer.tsx",
+      "source": "src/components/layout/Footer.tsx",
+      "sha256": "8AA0EBE871D24A2D1AAD3121861F49F0B8B9548A4620E7012B9D637B21DC0CF8",
+      "dependencies": ["react-router-dom", "lucide-react", "./OfficialEmblems"]
+    },
+    {
+      "path": "original-top-info-bar/TopInfoBar.tsx",
+      "source": "src/components/layout/TopInfoBar.tsx",
+      "sha256": "A2B91F476407D0202D6E72B66B32AB04FF2DD8A444E5AB0B15528E6DC2160BAD",
+      "dependencies": ["react", "react-router-dom", "framer-motion", "lucide-react"]
+    },
+    {
+      "path": "styles-and-assets/OfficialEmblems.tsx",
+      "source": "src/components/layout/OfficialEmblems.tsx",
+      "sha256": "A840C933B5D942DA16589F19E61B73C0416F6E7F4C193F4EE559BF590CA42D3D",
+      "dependencies": ["react"]
+    },
+    {
+      "path": "styles-and-assets/Layout.tsx",
+      "source": "src/components/layout/Layout.tsx",
+      "sha256": "883EE28B8D940B58769BC1A290B6DC4141E6D2253022604A0E87E93931748F5F",
+      "dependencies": ["react", "react-router-dom", "./Header", "./Footer"]
+    },
+    {
+      "path": "styles-and-assets/index.css",
+      "source": "src/index.css",
+      "sha256": "E37F84D877B1B51DF38505ECA98824876B780E0C8FEEE62C63DA92134768A182",
+      "dependencies": ["tailwindcss"]
+    }
+  ]
+}

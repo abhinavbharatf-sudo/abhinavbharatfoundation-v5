@@ -251,7 +251,7 @@ export default function CareersHome() {
     const filterFn = (j: RmsJobPosting, deptId: string) => {
       if (search) {
         const q = search.toLowerCase();
-        if (!j.title.toLowerCase().includes(q) && !j.department.toLowerCase().includes(q)) return false;
+        if (!j.title.toLowerCase().includes(q) && !(j.department || '').toLowerCase().includes(q)) return false;
       }
       if (projectFilter && deptId !== projectFilter) return false;
       if (empTypeFilter && j.employment_type !== empTypeFilter) return false;
@@ -406,9 +406,9 @@ export default function CareersHome() {
 
       {/* ── Filter + Sort Bar ──────────────────────────────────────────────────── */}
       <div className="sticky top-[128px] md:top-[156px] lg:top-[168px] z-30 bg-white border-b border-primary-100 shadow-sm">
-        <div className="container-government py-2">
-          <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-0.5">
-            <span className="text-xs font-bold text-primary-400 uppercase tracking-wider shrink-0 hidden sm:block pr-0.5">
+        <div className="container-government py-2.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <span className="hidden lg:block text-xs font-bold text-primary-400 uppercase tracking-wider shrink-0 pr-0.5">
               Filter:
             </span>
 
@@ -429,12 +429,12 @@ export default function CareersHome() {
 
             {/* Experience */}
             <FilterSelect value={experienceFilter} onChange={setExperienceFilter} placeholder="All Experience">
-              {experienceOptions.map(e => <option key={e} value={e}>{e}</option>)}
+              {experienceOptions.filter((e): e is string => Boolean(e)).map(e => <option key={e} value={e}>{e}</option>)}
             </FilterSelect>
 
             {/* Recruitment Mode */}
             <FilterSelect value={recModeFilter} onChange={setRecModeFilter} placeholder="All Modes">
-              {recModeOptions.map(m => <option key={m} value={m}>{RECRUITMENT_MODE_LABELS[m] ?? m}</option>)}
+              {recModeOptions.filter((m): m is string => Boolean(m)).map(m => <option key={m} value={m}>{RECRUITMENT_MODE_LABELS[m] ?? m}</option>)}
             </FilterSelect>
 
             {/* Status — candidate-friendly only */}
@@ -446,14 +446,14 @@ export default function CareersHome() {
             </FilterSelect>
 
             {/* Sort */}
-            <div className="relative shrink-0">
+            <div className="relative w-full sm:w-auto sm:shrink-0">
               <div className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
                 <ArrowDownUp className="w-3.5 h-3.5 text-primary-400" />
               </div>
               <select
                 value={sortBy}
                 onChange={e => setSortBy(e.target.value as SortValue)}
-                className="appearance-none pl-8 pr-7 py-2 text-xs sm:text-sm bg-white border border-primary-200 rounded-lg text-primary-700 focus:outline-none focus:border-primary-400 cursor-pointer hover:border-primary-300 transition-colors font-medium"
+                className="w-full sm:w-auto appearance-none pl-8 pr-7 py-2 text-xs sm:text-sm bg-white border border-primary-200 rounded-lg text-primary-700 focus:outline-none focus:border-primary-400 cursor-pointer hover:border-primary-300 transition-colors font-medium"
               >
                 {SORT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
@@ -461,8 +461,8 @@ export default function CareersHome() {
             </div>
 
             {/* Results count */}
-            <div className="ml-auto shrink-0 pl-2">
-              <span className="text-xs font-semibold text-primary-500 bg-primary-50 border border-primary-200 px-3 py-1.5 rounded-lg whitespace-nowrap">
+            <div className="col-span-2 sm:col-span-1 sm:ml-auto shrink-0 sm:pl-2">
+              <span className="inline-flex w-full sm:w-auto justify-center text-xs font-semibold text-primary-500 bg-primary-50 border border-primary-200 px-3 py-1.5 rounded-lg whitespace-nowrap">
                 {totalFiltered} position{totalFiltered !== 1 ? 's' : ''}
               </span>
             </div>
@@ -668,13 +668,9 @@ export default function CareersHome() {
       </section>
 
       {/* ── CTA ──────────────────────────────────────────────────────────────── */}
-      <section className="section-padding bg-primary-900 text-white">
+      <section className="py-12 md:py-16 bg-primary-900 text-white">
         <div className="container-government text-center">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-          >
+          <div>
             <h2 className="text-2xl sm:text-3xl font-bold mb-4">Don't See a Suitable Role?</h2>
             <p className="text-base sm:text-xl text-primary-200 mb-8 max-w-2xl mx-auto">
               We are always looking for talented individuals passionate about rural development.
@@ -686,7 +682,7 @@ export default function CareersHome() {
             >
               Send Your Profile <ArrowRight className="w-5 h-5" />
             </a>
-          </motion.div>
+          </div>
         </div>
       </section>
 
@@ -716,11 +712,11 @@ function FilterSelect({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative shrink-0">
+    <div className="relative w-full sm:w-auto sm:shrink-0">
       <select
         value={value}
         onChange={e => onChange(e.target.value)}
-        className="appearance-none pl-3 pr-7 py-2 text-xs sm:text-sm bg-white border border-primary-200 rounded-lg text-primary-700 focus:outline-none focus:border-primary-400 cursor-pointer hover:border-primary-300 transition-colors font-medium"
+        className="w-full sm:w-auto appearance-none pl-3 pr-7 py-2 text-xs sm:text-sm bg-white border border-primary-200 rounded-lg text-primary-700 focus:outline-none focus:border-primary-400 cursor-pointer hover:border-primary-300 transition-colors font-medium"
       >
         <option value="">{placeholder}</option>
         {children}
@@ -826,8 +822,8 @@ function JobCard({ job, theme, ji, fmtDate, onClick }: {
           ) : null;
         })()}
         {(() => {
-          const rawCrit = Array.isArray(job.eligibility_criteria) ? job.eligibility_criteria[0] : null;
-          const qual = typeof rawCrit === 'string' ? rawCrit.trim() : (rawCrit as { label?: string } | null)?.label?.trim();
+          const rawCrit: unknown = Array.isArray(job.eligibility_criteria) ? job.eligibility_criteria[0] : null;
+          const qual = typeof rawCrit === 'string' ? rawCrit.trim() : (rawCrit && typeof rawCrit === 'object' && 'label' in rawCrit && typeof (rawCrit as { label?: unknown }).label === 'string' ? ((rawCrit as { label: string }).label).trim() : undefined);
           return qual ? <DetailItem icon={GraduationCap} label="Qualification" value={qual} /> : null;
         })()}
         {job.experience_required?.trim() ? (
