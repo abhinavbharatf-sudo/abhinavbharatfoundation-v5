@@ -850,6 +850,7 @@ export async function getJobBySlug(slug: string) {
     .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
     .setHeader('Pragma', 'no-cache')
     .eq('slug', slug)
+    .in('status', ['published', 'coming_soon', 'applications_closed', 'filled'])
     .or('is_trashed.is.null,is_trashed.eq.false')
     .maybeSingle();
   return { data: sanitizePublicJob(hydrateJob(data)), error };
@@ -862,8 +863,9 @@ export async function getJob(id: string) {
     .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
     .setHeader('Pragma', 'no-cache')
     .eq('id', id)
+    .or('is_trashed.is.null,is_trashed.eq.false')
     .single();
-  return { data: hydrateJob(data), error };
+  return { data: sanitizePublicJob(hydrateJob(data)), error };
 }
 
 async function fetchTakenJobSlugsFromDb(

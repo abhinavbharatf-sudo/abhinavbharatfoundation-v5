@@ -218,15 +218,15 @@ const Header = () => {
 
       {/* Navigation (Exact Original Structure & Order) */}
       <div className="bg-primary-950 border-b border-primary-800">
-        <div className="max-w-[1440px] mx-auto px-6 lg:px-12">
-          <div className="flex items-center justify-between h-11">
-            <nav className="hidden lg:flex items-center">
+        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 2xl:px-12">
+          <div className="flex items-center justify-between h-11 gap-2">
+            <nav className="hidden lg:flex items-center min-w-0">
               {navLinks.map((item) => {
                 const locked = isItemLocked(item);
                 const targetPath = locked && item.path === '/' ? '/home' : item.path;
                 const useExternalCareers = isMainDomain && item.path === '/careers';
                 const active = !locked && !isMainDomain && isItemActive(item.path);
-                const linkClass = `relative px-4 h-11 flex items-center text-sm font-medium whitespace-nowrap transition-colors ${
+                const linkClass = `relative px-2 xl:px-2.5 2xl:px-4 h-11 flex items-center text-xs xl:text-[13px] 2xl:text-sm font-medium whitespace-nowrap transition-colors ${
                   locked
                     ? 'text-primary-400/75 hover:text-primary-200'
                     : active
@@ -235,7 +235,7 @@ const Header = () => {
                 }`;
                 const linkContent = (
                   <>
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex items-center gap-1 xl:gap-1.5">
                       {locked && <Lock className="w-3 h-3 opacity-70 shrink-0" aria-hidden="true" />}
                       {item.label}
                       {item.isNew && !locked && (
@@ -310,11 +310,11 @@ const Header = () => {
               })}
             </nav>
 
-            <div className="flex items-center gap-3 ml-auto">
+            <div className="flex items-center gap-2 2xl:gap-3 ml-auto shrink-0">
               {isMainDomain ? (
                 <a
                   href={ctaTarget}
-                  className="hidden xl:flex items-center gap-2 px-6 py-1.5 bg-accent-saffron-500 text-primary-950 text-sm font-semibold rounded hover:bg-accent-saffron-400 transition-colors whitespace-nowrap"
+                  className="hidden xl:flex items-center gap-1.5 2xl:gap-2 px-3.5 2xl:px-6 py-1.5 bg-accent-saffron-500 text-primary-950 text-xs 2xl:text-sm font-semibold rounded hover:bg-accent-saffron-400 transition-colors whitespace-nowrap"
                 >
                   <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   Partner With Us
@@ -322,7 +322,7 @@ const Header = () => {
               ) : (
                 <Link
                   to={ctaTarget}
-                  className="hidden xl:flex items-center gap-2 px-6 py-1.5 bg-accent-saffron-500 text-primary-950 text-sm font-semibold rounded hover:bg-accent-saffron-400 transition-colors whitespace-nowrap"
+                  className="hidden xl:flex items-center gap-1.5 2xl:gap-2 px-3.5 2xl:px-6 py-1.5 bg-accent-saffron-500 text-primary-950 text-xs 2xl:text-sm font-semibold rounded hover:bg-accent-saffron-400 transition-colors whitespace-nowrap"
                 >
                   {isCareersSurface && <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
                   Partner With Us

@@ -58,7 +58,7 @@ const activeKey = envObj.VITE_SUPABASE_ANON_KEY || '';
 const activeProjectRef = extractProjectRef(activeUrl);
 
 const STAGING_REF = 'vlpschmvotaunsxcunnn';
-const PRODUCTION_REF = 'dmtetjahbxedugszztla';
+const PRODUCTION_REF = 'ehqpudikkkedgmsvycks'; // Exact 20-char ABF ENTERPRISES PLATFORM PRODUCTION ref
 
 const isStagingDatabase = activeProjectRef === STAGING_REF && activeKey && !activeKey.includes('PASTE_');
 const isProductionDatabase = activeProjectRef === PRODUCTION_REF && activeKey && !activeKey.includes('PASTE_');

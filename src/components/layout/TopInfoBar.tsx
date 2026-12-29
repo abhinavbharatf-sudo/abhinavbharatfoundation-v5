@@ -41,7 +41,7 @@ const TopInfoBar = () => {
               href="mailto:info@abhinavbharatfoundation.org"
               aria-label="Email info@abhinavbharatfoundation.org"
               title="info@abhinavbharatfoundation.org"
-              className="group flex items-center gap-1.5 sm:gap-2 hover:text-white transition-colors duration-200 min-w-0 shrink-0"
+              className="group flex items-center gap-1.5 sm:gap-2 hover:text-white transition-colors duration-200 min-w-0 shrink"
             >
               <Mail className="w-3.5 h-3.5 text-primary-400 group-hover:text-accent-saffron-400 transition-colors duration-200 shrink-0" />
               <span className="hidden sm:inline text-[13px] lg:text-[14px] font-medium whitespace-nowrap">info@abhinavbharatfoundation.org</span>

@@ -68,24 +68,18 @@ const CareersLanding = () => {
             <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
               <Link
                 to="/careers"
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent-saffron-500 hover:bg-accent-saffron-400 text-primary-950 font-semibold px-7 py-3.5 text-sm sm:text-base transition-colors shadow-lg"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent-saffron-500 hover:bg-accent-saffron-400 text-primary-950 font-semibold px-7 py-3.5 text-sm sm:text-base transition-colors shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-saffron-400 focus-visible:ring-offset-2 focus-visible:ring-offset-primary-950"
               >
                 Explore Opportunities
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
               <Link
-                to="/login"
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 bg-white/10 hover:bg-white/15 text-white font-semibold px-7 py-3.5 text-sm sm:text-base transition-colors"
+                to="/careers?login=true"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 bg-white/10 hover:bg-white/15 text-white font-semibold px-7 py-3.5 text-sm sm:text-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-saffron-400 focus-visible:ring-offset-2 focus-visible:ring-offset-primary-950"
               >
                 <LogIn className="w-4 h-4" aria-hidden="true" />
-                Login
+                Candidate Login
               </Link>
-              <a
-                href="https://abfindiagov.org/"
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 bg-transparent hover:bg-white/10 text-primary-100 font-semibold px-6 py-3.5 text-sm sm:text-base transition-colors"
-              >
-                Back to Main Website
-              </a>
             </div>
           </div>
         </div>
@@ -131,20 +125,20 @@ const CareersLanding = () => {
           </Link>
 
           <Link
-            to="/login"
-            className="group rounded-xl bg-white border border-primary-100 p-6 shadow-sm hover:shadow-md hover:border-primary-300 transition-all"
+            to="/careers?login=true"
+            className="group rounded-xl bg-white border border-primary-100 p-6 shadow-sm hover:shadow-md hover:border-primary-300 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-700"
           >
             <div className="w-11 h-11 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center mb-4 group-hover:bg-primary-900 group-hover:text-white transition-colors">
               <LogIn className="w-5 h-5" aria-hidden="true" />
             </div>
             <h2 className="text-lg font-bold text-primary-950 mb-1.5">
-              Account Sign In
+              Candidate Login
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed mb-3">
-              Sign in securely to manage your candidate profile or authorized staff duties.
+              Sign in securely with WhatsApp OTP to manage your candidate profile and applications.
             </p>
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800 group-hover:translate-x-0.5 transition-transform">
-              Proceed to Login <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              Proceed to Candidate Login <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </span>
           </Link>
         </div>
@@ -165,29 +159,45 @@ const CareersLanding = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {processStages.map((stage) => (
-            <div
+        {/* Horizontal Stepper / Stepbar (desktop & tablet horizontal, mobile vertical rail) */}
+        <ol
+          aria-label="Application and Selection Process steps"
+          className="relative grid grid-cols-1 md:grid-cols-4 gap-8 md:gap-6"
+        >
+          {/* Connecting horizontal rail (desktop/tablet) */}
+          <div
+            aria-hidden="true"
+            className="hidden md:block absolute top-6 left-[12.5%] right-[12.5%] h-0.5 bg-primary-200"
+          />
+          {processStages.map((stage, idx) => (
+            <li
               key={stage.step}
-              className="rounded-xl bg-white border border-slate-200 p-6 flex flex-col"
+              className="relative flex md:flex-col items-start md:items-center md:text-center gap-4 md:gap-0"
             >
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-800 flex items-center justify-center">
-                  <stage.icon className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <span className="text-xs font-bold text-primary-400 tracking-widest">
+              {/* Connecting vertical rail (mobile) */}
+              {idx < processStages.length - 1 && (
+                <div
+                  aria-hidden="true"
+                  className="md:hidden absolute left-6 top-12 -bottom-8 w-0.5 bg-primary-200"
+                />
+              )}
+              <div className="relative z-10 w-12 h-12 rounded-full bg-primary-900 text-white border-4 border-white shadow-sm flex items-center justify-center shrink-0 md:mb-4">
+                <stage.icon className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[11px] font-bold text-primary-700 tracking-widest mb-1">
                   STEP {stage.step}
                 </span>
+                <h3 className="text-base font-bold text-primary-950 mb-1.5">
+                  {stage.title}
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed max-w-[260px] md:mx-auto">
+                  {stage.description}
+                </p>
               </div>
-              <h3 className="text-base font-bold text-primary-950 mb-2">
-                {stage.title}
-              </h3>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                {stage.description}
-              </p>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
 
         {/* Bottom Advisory */}
         <div className="mt-12 rounded-xl border border-primary-100 bg-primary-50/70 p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
