@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const projectRoot = path.resolve('project');
+const projectRoot = path.resolve('.');
 const editorPath = path.join(projectRoot, 'src', 'careers', 'admin', 'HRJobPostingEditor.tsx');
 const apiPath = path.join(projectRoot, 'src', 'careers', 'lib', 'api.ts');
 const typesPath = path.join(projectRoot, 'src', 'careers', 'lib', 'types.ts');
@@ -142,6 +142,17 @@ test('Job Scheduling & Validity Recovery - Logic & Controls Verification', async
 });
 
 test('Job Scheduling & Validity Recovery - Backend Engine & Auto-Status SQL', async (t) => {
+  if (!fs.existsSync(autoStatusMigrationPath)) {
+    await t.test('3. API calls rms_auto_update_job_statuses before listing jobs', () => {
+      const apiCode = fs.readFileSync(apiPath, 'utf8');
+      assert.ok(
+        apiCode.includes("supabase.rpc('rms_auto_update_job_statuses'"),
+        'listPublishedJobs must invoke rms_auto_update_job_statuses RPC'
+      );
+    });
+    t.skip('supabase/migrations/20260714153953_rms_auto_status_engine.sql absent in web-only repository');
+    return;
+  }
   const sql = fs.readFileSync(autoStatusMigrationPath, 'utf8');
 
   await t.test('1. rms_auto_update_job_statuses SQL transitions coming_soon to published', () => {

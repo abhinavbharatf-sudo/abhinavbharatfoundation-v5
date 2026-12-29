@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 test('MAHA-AGRI Careers – Final Application Submission Success Page UI/UX Suite', async (t) => {
-  const wizardPath = resolve(process.cwd(), 'project/src/careers/portal/CandidateApplyWizard.tsx');
+  const wizardPath = resolve(process.cwd(), 'src/careers/portal/CandidateApplyWizard.tsx');
   const wizardSource = readFileSync(wizardPath, 'utf8');
 
-  const step4Path = resolve(process.cwd(), 'project/src/careers/portal/steps/Step4Confirmation.tsx');
+  const step4Path = resolve(process.cwd(), 'src/careers/portal/steps/Step4Confirmation.tsx');
   const step4Source = readFileSync(step4Path, 'utf8');
 
   // ── 1. Success Confirmation Elements ───────────────────────────────────────
