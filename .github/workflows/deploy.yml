@@ -1,18 +1,38 @@
-name: Deploy to FTP
+# LEGACY MANUAL-ONLY DEPLOYMENT WORKFLOW (NEUTRALIZED & FAIL-CLOSED 2026-12-29)
+# Automatic push (main) and repository_dispatch (bolt-sync) triggers removed.
+# WARNING: This legacy workflow does NOT inject VITE_* production build variables
+# and deploys raw dist/ (including preview HTML files in public/).
+# FAIL-CLOSED: Default inputs ALWAYS block FTP deployment. Use ABF Unified CI/CD v2 instead.
+name: Deploy to FTP (Legacy Manual-Only, Fail-Closed)
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
-  repository_dispatch:
-    types: [bolt-sync]
+    inputs:
+      confirm_legacy_ftp:
+        description: 'Type APPROVE-LEGACY-FTP-DEPLOY to permit legacy FTP upload (default: blocked)'
+        required: false
+        type: string
+        default: 'BLOCKED'
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Fail-Closed Legacy FTP Safety Gate
+        env:
+          CONFIRM_LEGACY_FTP: ${{ inputs.confirm_legacy_ftp }}
+        run: |
+          set -euo pipefail
+          if [ "${CONFIRM_LEGACY_FTP:-BLOCKED}" != "APPROVE-LEGACY-FTP-DEPLOY" ]; then
+            echo "::error::Legacy FTP deployment blocked (fail-closed guard). Explicit owner confirmation string not provided."
+            exit 1
+          fi
+          echo "Legacy FTP deployment explicitly confirmed by operator."
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
