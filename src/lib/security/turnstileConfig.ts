@@ -7,6 +7,11 @@
  *  - Production (fail-closed build & runtime guard blocking all test keys, dev flags, and localhost)
  */
 
+import {
+  PRODUCTION_SUPABASE_PROJECT_REF,
+  STAGING_SUPABASE_PROJECT_REF,
+} from '../config/supabaseProjects';
+
 export const CLOUDFLARE_TURNSTILE_TEST_SITEKEYS = [
   '1x00000000000000000000AA',
   '2x00000000000000000000AB',
@@ -21,8 +26,8 @@ export const CLOUDFLARE_TURNSTILE_TEST_SECRETS = [
 
 export type TurnstileRuntimeMode = 'development' | 'staging' | 'production';
 
-const PRODUCTION_REF = 'ehqpudikkkedgmsvycks'; // Exact 20-char ABF ENTERPRISES PLATFORM PRODUCTION ref
-const STAGING_REF = 'vlpschmvotaunsxcunnn';
+const PRODUCTION_REF = PRODUCTION_SUPABASE_PROJECT_REF;
+const STAGING_REF = STAGING_SUPABASE_PROJECT_REF;
 
 export function isTurnstileTestSitekey(sitekey: string): boolean {
   const clean = (sitekey || '').trim();

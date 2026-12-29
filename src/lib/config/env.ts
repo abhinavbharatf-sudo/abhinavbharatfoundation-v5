@@ -6,6 +6,11 @@
  * and to swap providers later without a sweeping refactor.
  */
 
+import {
+  PRODUCTION_SUPABASE_PROJECT_REF,
+  STAGING_SUPABASE_PROJECT_REF,
+} from './supabaseProjects';
+
 type AppEnv = 'development' | 'staging' | 'production';
 
 interface EnvConfig {
@@ -57,8 +62,8 @@ const activeUrl = envObj.VITE_SUPABASE_URL || '';
 const activeKey = envObj.VITE_SUPABASE_ANON_KEY || '';
 const activeProjectRef = extractProjectRef(activeUrl);
 
-const STAGING_REF = 'vlpschmvotaunsxcunnn';
-const PRODUCTION_REF = 'ehqpudikkkedgmsvycks'; // Exact 20-char ABF ENTERPRISES PLATFORM PRODUCTION ref
+const STAGING_REF = STAGING_SUPABASE_PROJECT_REF;
+const PRODUCTION_REF = PRODUCTION_SUPABASE_PROJECT_REF;
 
 const isStagingDatabase = activeProjectRef === STAGING_REF && activeKey && !activeKey.includes('PASTE_');
 const isProductionDatabase = activeProjectRef === PRODUCTION_REF && activeKey && !activeKey.includes('PASTE_');
