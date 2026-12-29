@@ -194,7 +194,7 @@ export function CandidateAuthProvider({ children }: { children: ReactNode }) {
           sessPhone &&
           sessPhone.length === 10 &&
           newSession.user.phone_confirmed_at &&
-          (!newSession.user.email || newSession.user.email.endsWith('@maha-agri.test'))
+          (!newSession.user.email || newSession.user.email.endsWith('@maha-agri.test') || newSession.user.email.endsWith('@maha-agri-test.internal'))
         );
 
         if (!isCandidatePhoneSession) {
