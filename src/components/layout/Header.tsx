@@ -8,8 +8,10 @@ import {
   Landmark,
   CheckCircle2,
   ShieldCheck,
+  Lock,
 } from 'lucide-react';
 import TopInfoBar from './TopInfoBar';
+import { resolvePortalSurface } from '../../lib/config/hostnameRouting';
 import {
   AshokaEmblemIcon,
   NgoDarpanIcon,
@@ -18,13 +20,20 @@ import {
   CsrMcaIcon,
 } from './OfficialEmblems';
 
-const navLinks: { label: string; path: string; submenu?: { label: string; path: string; desc: string }[]; isNew?: boolean }[] = [
+type NavItem = {
+  label: string;
+  path: string;
+  submenu?: { label: string; path: string; desc: string }[];
+  isNew?: boolean;
+};
+
+const navLinks: NavItem[] = [
   { label: 'Home', path: '/' },
   {
     label: 'About',
     path: '/about',
     submenu: [
-      { label: 'Foundation Story', path: '/about#story', desc: 'Our journey since 2015' },
+      { label: 'Foundation Story', path: '/about#story', desc: 'Our journey since 2016' },
       { label: 'Leadership', path: '/about#leadership', desc: 'Meet our team' },
       { label: 'Partners', path: '/about#partners', desc: 'Collaborators' },
     ],
@@ -100,6 +109,22 @@ const Header = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const location = useLocation();
+  const surface = resolvePortalSurface();
+  const isMainDomain = surface === 'under_construction';
+  const isCareersSurface = surface === 'careers' || isMainDomain;
+
+  // On the Careers and Main Domain surfaces, only Careers is active; all other original Header items remain visually locked.
+  const isItemLocked = (item: NavItem) => isCareersSurface && item.path !== '/careers';
+  const isItemActive = (itemPath: string) =>
+    itemPath === '/'
+      ? location.pathname === '/'
+      : location.pathname === itemPath || location.pathname.startsWith(`${itemPath}/`);
+
+  const ctaTarget = isMainDomain
+    ? 'https://careers.abfindiagov.org/district-partner'
+    : isCareersSurface
+      ? '/district-partner'
+      : '/contact';
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 10);
@@ -191,81 +216,122 @@ const Header = () => {
         </div>
       </div>
 
-      {/* Navigation */}
+      {/* Navigation (Exact Original Structure & Order) */}
       <div className="bg-primary-950 border-b border-primary-800">
         <div className="max-w-[1440px] mx-auto px-6 lg:px-12">
           <div className="flex items-center justify-between h-11">
             <nav className="hidden lg:flex items-center">
-              {navLinks.map((item) => (
-                <div
-                  key={item.path}
-                  className="relative"
-                  onMouseEnter={() => item.submenu && setActiveMenu(item.label)}
-                  onMouseLeave={() => setActiveMenu(null)}
-                >
-                  <Link
-                    to={item.path}
-                    className={`relative px-4 h-11 flex items-center text-sm font-medium transition-colors ${
-                      location.pathname === item.path
-                        ? 'text-white'
-                        : 'text-primary-300 hover:text-white'
-                    }`}
-                  >
+              {navLinks.map((item) => {
+                const locked = isItemLocked(item);
+                const targetPath = locked && item.path === '/' ? '/home' : item.path;
+                const useExternalCareers = isMainDomain && item.path === '/careers';
+                const active = !locked && !isMainDomain && isItemActive(item.path);
+                const linkClass = `relative px-4 h-11 flex items-center text-sm font-medium whitespace-nowrap transition-colors ${
+                  locked
+                    ? 'text-primary-400/75 hover:text-primary-200'
+                    : active
+                      ? 'text-white'
+                      : 'text-primary-300 hover:text-white'
+                }`;
+                const linkContent = (
+                  <>
                     <span className="flex items-center gap-1.5">
+                      {locked && <Lock className="w-3 h-3 opacity-70 shrink-0" aria-hidden="true" />}
                       {item.label}
-                      {item.isNew && (
+                      {item.isNew && !locked && (
                         <span className="text-[8px] font-bold bg-accent-green-500 text-white px-1 py-0.5 rounded leading-none">NEW</span>
                       )}
                     </span>
-                    {item.submenu && (
+                    {!locked && item.submenu && (
                       <ChevronDown className={`w-4 h-4 ml-0.5 transition-transform ${activeMenu === item.label ? 'rotate-180' : ''}`} />
                     )}
-                    {location.pathname === item.path && (
+                    {active && (
                       <motion.div
                         layoutId="activeIndicator"
                         className="absolute bottom-0 left-4 right-4 h-0.5 bg-accent-saffron-400"
                       />
                     )}
-                  </Link>
+                  </>
+                );
 
-                  <AnimatePresence>
-                    {item.submenu && activeMenu === item.label && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 8 }}
-                        transition={{ duration: 0.15 }}
-                        className="absolute top-full left-0 pt-2 -translate-x-2"
+                return (
+                  <div
+                    key={item.path}
+                    className="relative"
+                    onMouseEnter={() => !locked && item.submenu && setActiveMenu(item.label)}
+                    onMouseLeave={() => setActiveMenu(null)}
+                  >
+                    {useExternalCareers ? (
+                      <a
+                        href="https://careers.abfindiagov.org/careers"
+                        title={item.label}
+                        aria-label={item.label}
+                        className={linkClass}
                       >
-                        <div className="bg-white rounded-lg shadow-xl border border-primary-100 py-2 min-w-[240px]">
-                          {item.submenu.map((sub) => (
-                            <Link
-                              key={sub.path}
-                              to={sub.path}
-                              className="block px-4 py-2.5 hover:bg-primary-50 transition-colors"
-                            >
-                              <div className="text-sm font-medium text-primary-900">{sub.label}</div>
-                              <div className="text-xs text-primary-500 mt-0.5">{sub.desc}</div>
-                            </Link>
-                          ))}
-                        </div>
-                      </motion.div>
+                        {linkContent}
+                      </a>
+                    ) : (
+                      <Link
+                        to={targetPath}
+                        title={locked ? `${item.label} — Coming Soon` : item.label}
+                        aria-label={locked ? `${item.label} (Coming Soon)` : item.label}
+                        className={linkClass}
+                      >
+                        {linkContent}
+                      </Link>
                     )}
-                  </AnimatePresence>
-                </div>
-              ))}
+
+                    <AnimatePresence>
+                      {!locked && item.submenu && activeMenu === item.label && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 8 }}
+                          transition={{ duration: 0.15 }}
+                          className="absolute top-full left-0 pt-2 -translate-x-2"
+                        >
+                          <div className="bg-white rounded-lg shadow-xl border border-primary-100 py-2 min-w-[240px]">
+                            {item.submenu.map((sub) => (
+                              <Link
+                                key={sub.path}
+                                to={sub.path}
+                                className="block px-4 py-2.5 hover:bg-primary-50 transition-colors"
+                              >
+                                <div className="text-sm font-medium text-primary-900">{sub.label}</div>
+                                <div className="text-xs text-primary-500 mt-0.5">{sub.desc}</div>
+                              </Link>
+                            ))}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
             </nav>
 
             <div className="flex items-center gap-3 ml-auto">
-              <Link
-                to="/contact"
-                className="hidden xl:flex items-center gap-2 px-6 py-1.5 bg-accent-saffron-500 text-primary-950 text-sm font-semibold rounded hover:bg-accent-saffron-400 transition-colors"
-              >
-                Partner With Us
-              </Link>
+              {isMainDomain ? (
+                <a
+                  href={ctaTarget}
+                  className="hidden xl:flex items-center gap-2 px-6 py-1.5 bg-accent-saffron-500 text-primary-950 text-sm font-semibold rounded hover:bg-accent-saffron-400 transition-colors whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Partner With Us
+                </a>
+              ) : (
+                <Link
+                  to={ctaTarget}
+                  className="hidden xl:flex items-center gap-2 px-6 py-1.5 bg-accent-saffron-500 text-primary-950 text-sm font-semibold rounded hover:bg-accent-saffron-400 transition-colors whitespace-nowrap"
+                >
+                  {isCareersSurface && <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                  Partner With Us
+                </Link>
+              )}
               <button
                 onClick={() => setMobileOpen(!mobileOpen)}
                 className="lg:hidden p-2 text-white hover:bg-primary-800 rounded-lg transition-colors"
+                aria-label="Toggle navigation menu"
               >
                 {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
               </button>
@@ -284,45 +350,80 @@ const Header = () => {
             className="lg:hidden bg-white border-t border-primary-100"
           >
             <div className="max-w-[1440px] mx-auto px-6 py-4 space-y-1">
-              {navLinks.map((item) => (
-                <div key={item.path}>
-                  <Link
-                    to={item.path}
-                    className={`block w-full text-left px-4 py-3 rounded-lg text-sm font-medium ${
-                      location.pathname === item.path
-                        ? 'bg-primary-900 text-white'
-                        : 'text-primary-700 hover:bg-primary-50'
-                    }`}
-                  >
+              {navLinks.map((item) => {
+                const locked = isItemLocked(item);
+                const targetPath = locked && item.path === '/' ? '/home' : item.path;
+                const useExternalCareers = isMainDomain && item.path === '/careers';
+                const active = !locked && !isMainDomain && isItemActive(item.path);
+                const mobileClass = `flex items-center justify-between w-full text-left px-4 py-3 rounded-lg text-sm font-medium ${
+                  locked
+                    ? 'text-slate-400 hover:bg-slate-50'
+                    : active
+                      ? 'bg-primary-900 text-white'
+                      : 'text-primary-700 hover:bg-primary-50'
+                }`;
+                const mobileContent = (
+                  <>
                     <span className="flex items-center gap-1.5">
+                      {locked && <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
                       {item.label}
-                      {item.isNew && (
+                      {item.isNew && !locked && (
                         <span className="text-[8px] font-bold bg-accent-green-500 text-white px-1 py-0.5 rounded leading-none">NEW</span>
                       )}
                     </span>
-                  </Link>
-                  {item.submenu && (
-                    <div className="pl-4 space-y-1 mt-1">
-                      {item.submenu.map((sub) => (
-                        <Link
-                          key={sub.path}
-                          to={sub.path}
-                          className="block px-4 py-2 text-xs text-primary-500 hover:bg-primary-50 rounded"
-                        >
-                          {sub.label}
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
+                    {locked && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Coming Soon
+                      </span>
+                    )}
+                  </>
+                );
+
+                return (
+                  <div key={item.path}>
+                    {useExternalCareers ? (
+                      <a href="https://careers.abfindiagov.org/careers" className={mobileClass}>
+                        {mobileContent}
+                      </a>
+                    ) : (
+                      <Link to={targetPath} className={mobileClass}>
+                        {mobileContent}
+                      </Link>
+                    )}
+                    {!locked && item.submenu && (
+                      <div className="pl-4 space-y-1 mt-1">
+                        {item.submenu.map((sub) => (
+                          <Link
+                            key={sub.path}
+                            to={sub.path}
+                            className="block px-4 py-2 text-xs text-primary-500 hover:bg-primary-50 rounded"
+                          >
+                            {sub.label}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
               <div className="pt-4 mt-4 border-t border-primary-100">
-                <Link
-                  to="/contact"
-                  className="block w-full text-center px-4 py-3 bg-primary-900 text-white rounded-lg font-medium"
-                >
-                  Partner With Us
-                </Link>
+                {isMainDomain ? (
+                  <a
+                    href={ctaTarget}
+                    className="flex items-center justify-center gap-2 w-full text-center px-4 py-3 bg-primary-900 text-white rounded-lg font-medium"
+                  >
+                    <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    Partner With Us
+                  </a>
+                ) : (
+                  <Link
+                    to={ctaTarget}
+                    className="flex items-center justify-center gap-2 w-full text-center px-4 py-3 bg-primary-900 text-white rounded-lg font-medium"
+                  >
+                    {isCareersSurface && <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />}
+                    Partner With Us
+                  </Link>
+                )}
               </div>
             </div>
           </motion.div>

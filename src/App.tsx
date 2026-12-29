@@ -1,8 +1,14 @@
 import { EntrepreneurAssessmentWizard } from './modules/edp/components/EntrepreneurAssessmentWizard';
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+import React, { Component, ErrorInfo, ReactNode, useEffect } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import Layout from './components/layout/Layout';
 import Home from './pages/Home';
+import UnderConstruction from './pages/UnderConstruction';
+import ComingSoon from './pages/ComingSoon';
+import DistrictPartnerComingSoon from './pages/DistrictPartnerComingSoon';
+import FoundationOpportunitiesHome from './pages/FoundationOpportunitiesHome';
+import CareersLanding from './careers/pages/CareersLanding';
+import { getSurfaceDocumentTitle, resolvePortalSurface } from './lib/config/hostnameRouting';
 import About from './pages/About';
 import Projects from './pages/Projects';
 import Services from './pages/Services';
@@ -84,20 +90,55 @@ function AppFallbackRedirect() {
 }
 
 function App() {
+  const portalSurface = resolvePortalSurface();
+
+  useEffect(() => {
+    const title = getSurfaceDocumentTitle(portalSurface);
+    if (title) {
+      document.title = title;
+    }
+  }, [portalSurface]);
+
+  // STRICT PRODUCTION GUARD: On abfindiagov.org / www.abfindiagov.org, never mount
+  // legacy Main Portal routes — render the unified FoundationOpportunitiesHome inside
+  // the original Foundation Header/Footer layout.
+  if (portalSurface === 'under_construction') {
+    return (
+      <ErrorBoundary>
+        {withLayout(<FoundationOpportunitiesHome />)}
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <Routes>
-        {/* MAHA-AGRI Primary Platform Root Route */}
-        <Route path="/"             element={withLayout(<Home />)} />
-        <Route path="/home"         element={withLayout(<Home />)} />
-        <Route path="/about"        element={withLayout(<About />)} />
-        <Route path="/projects"     element={withLayout(<Projects />)} />
-        <Route path="/services"     element={withLayout(<Services />)} />
-        <Route path="/media"        element={withLayout(<Media />)} />
-        <Route path="/gallery"      element={withLayout(<Gallery />)} />
-        <Route path="/downloads"    element={withLayout(<Downloads />)} />
-        <Route path="/transparency" element={withLayout(<Transparency />)} />
-        <Route path="/contact"      element={withLayout(<Contact />)} />
+        {/* MAHA-AGRI Primary Platform Root Route (CareersLanding on careers.abfindiagov.org) */}
+        <Route
+          path="/"
+          element={
+            portalSurface === 'careers'
+              ? withLayout(<CareersLanding />)
+              : withLayout(<Home />)
+          }
+        />
+        <Route
+          path="/home"
+          element={
+            portalSurface === 'careers'
+              ? withLayout(<FoundationOpportunitiesHome />)
+              : withLayout(<Home />)
+          }
+        />
+        <Route path="/district-partner" element={withLayout(<DistrictPartnerComingSoon />)} />
+        <Route path="/about"        element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<About />)} />
+        <Route path="/projects"     element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<Projects />)} />
+        <Route path="/services"     element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<Services />)} />
+        <Route path="/media"        element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<Media />)} />
+        <Route path="/gallery"      element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<Gallery />)} />
+        <Route path="/downloads"    element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<Downloads />)} />
+        <Route path="/transparency" element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<Transparency />)} />
+        <Route path="/contact"      element={portalSurface === 'careers' ? withLayout(<ComingSoon />) : withLayout(<Contact />)} />
 
         {/* Careers & RMS Module Routes */}
         {CareerRoutes()}
@@ -117,8 +158,12 @@ function App() {
         <Route path="/abf" element={<RequireRole role="super_admin"><SuperAdminDashboard /></RequireRole>} />
         <Route path="/abf/dashboard" element={<RequireRole role="super_admin"><SuperAdminDashboard /></RequireRole>} />
         <Route path="/abf/state-admin" element={<RequireAdminRole><MahaAgriEnterpriseAdminPortal /></RequireAdminRole>} />
-        <Route path="/abf/hr" element={<RequireHRRole><RMSAdminLayout><HRDashboard /></RMSAdminLayout></RequireHRRole>} />
-        <Route path="/abf/crm" element={<RequireCRMRole><CRMAdminLayout><CRMDashboard /></CRMAdminLayout></RequireCRMRole>} />
+        <Route path="/abf/hr" element={<RequireHRRole><RMSAdminLayout /></RequireHRRole>}>
+          <Route index element={<HRDashboard />} />
+        </Route>
+        <Route path="/abf/crm" element={<RequireCRMRole><CRMAdminLayout /></RequireCRMRole>}>
+          <Route index element={<CRMDashboard />} />
+        </Route>
         <Route path="/abf/office" element={<RequireRole role="super_admin"><SuperAdminDashboard /></RequireRole>} />
 
         {/* MAHA-AGRI GOVERNMENT PLATFORM NAMESPACED ROUTES (/maha-agri/*) */}
@@ -132,10 +177,31 @@ function App() {
         <Route path="/maha-agri/farmer" element={<RequireAdminRole><MahaAgriEnterpriseAdminPortal /></RequireAdminRole>} />
         <Route path="/maha-agri/edp" element={<Training />} />
         <Route path="/candidate/training" element={<Training />} />
-        {/* Entrepreneur Wizard Direct Routes */}
-        <Route path="/entrepreneur" element={<EntrepreneurAssessmentWizard onBack={() => window.history.back()} />} />
-        <Route path="/maha-agri/entrepreneur" element={<EntrepreneurAssessmentWizard onBack={() => window.history.back()} />} />
-        <Route path="/edp-wizard" element={<EntrepreneurAssessmentWizard onBack={() => window.history.back()} />} />
+        {/* Entrepreneur Wizard Direct Routes (locked on careers surface pending EDBP readiness) */}
+        <Route
+          path="/entrepreneur"
+          element={
+            portalSurface === 'careers'
+              ? withLayout(<ComingSoon />)
+              : <EntrepreneurAssessmentWizard onBack={() => window.history.back()} />
+          }
+        />
+        <Route
+          path="/maha-agri/entrepreneur"
+          element={
+            portalSurface === 'careers'
+              ? withLayout(<ComingSoon />)
+              : <EntrepreneurAssessmentWizard onBack={() => window.history.back()} />
+          }
+        />
+        <Route
+          path="/edp-wizard"
+          element={
+            portalSurface === 'careers'
+              ? withLayout(<ComingSoon />)
+              : <EntrepreneurAssessmentWizard onBack={() => window.history.back()} />
+          }
+        />
 
         {/* Field App Routes & Aliases */}
         <Route path="/maha-agri/agridoot" element={<MahaAgridootFieldApp />} />
@@ -161,8 +227,12 @@ function App() {
           <Route index element={<HRDashboard />} />
           <Route path="dashboard" element={<HRDashboard />} />
         </Route>
-        <Route path="/hr/dashboard" element={<RequireHRRole><RMSAdminLayout><HRDashboard /></RMSAdminLayout></RequireHRRole>} />
-        <Route path="/careers/admin" element={<RequireHRRole><RMSAdminLayout><HRDashboard /></RMSAdminLayout></RequireHRRole>} />
+        <Route path="/hr/dashboard" element={<RequireHRRole><RMSAdminLayout /></RequireHRRole>}>
+          <Route index element={<HRDashboard />} />
+        </Route>
+        <Route path="/careers/admin" element={<RequireHRRole><RMSAdminLayout /></RequireHRRole>}>
+          <Route index element={<HRDashboard />} />
+        </Route>
 
         {/* 4. CRM / CSM PANEL ROUTE ALIASES */}
         <Route path="/crm" element={<RequireCRMRole><CRMAdminLayout /></RequireCRMRole>}>
@@ -171,7 +241,9 @@ function App() {
           <Route path="leads" element={<LeadList />} />
           <Route path="leads/:id" element={<LeadDetail />} />
         </Route>
-        <Route path="/crm/dashboard" element={<RequireCRMRole><CRMAdminLayout><CRMDashboard /></CRMAdminLayout></RequireCRMRole>} />
+        <Route path="/crm/dashboard" element={<RequireCRMRole><CRMAdminLayout /></RequireCRMRole>}>
+          <Route index element={<CRMDashboard />} />
+        </Route>
         
         <Route path="/csm" element={<RequireCRMRole><CRMAdminLayout /></RequireCRMRole>}>
           <Route index element={<CRMDashboard />} />
@@ -179,7 +251,9 @@ function App() {
           <Route path="leads" element={<LeadList />} />
           <Route path="leads/:id" element={<LeadDetail />} />
         </Route>
-        <Route path="/csm/dashboard" element={<RequireCRMRole><CRMAdminLayout><CRMDashboard /></CRMAdminLayout></RequireCRMRole>} />
+        <Route path="/csm/dashboard" element={<RequireCRMRole><CRMAdminLayout /></RequireCRMRole>}>
+          <Route index element={<CRMDashboard />} />
+        </Route>
 
         {/* 5. MAHA-AGRI GOVERNMENT PLATFORM MAIN ADMIN PORTAL */}
         <Route path="/maha-agri-admin" element={<RequireAdminRole><MahaAgriEnterpriseAdminPortal /></RequireAdminRole>} />

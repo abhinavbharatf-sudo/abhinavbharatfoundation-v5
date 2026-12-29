@@ -207,7 +207,7 @@ const Hero = () => {
               </div>
               <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-emerald-500/20 rounded-sm border border-emerald-500/30">
                 <Activity className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-xs text-emerald-300 font-medium">Active Since 2015</span>
+                <span className="text-xs text-emerald-300 font-medium">Active Since 2016</span>
               </div>
             </motion.div>
 

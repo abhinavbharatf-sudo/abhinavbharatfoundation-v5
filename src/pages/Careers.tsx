@@ -1,16 +1,11 @@
 import { motion } from 'framer-motion';
-import { Link } from 'react-router-dom';
 import {
   Briefcase,
-  MapPin,
   Clock,
   Users,
   Heart,
   Building2,
-  ArrowRight,
-  CheckCircle2,
 } from 'lucide-react';
-import { sendOTP } from '../../services/whatapi';
 
 const jobOpenings = [
   {
@@ -73,21 +68,6 @@ const benefits = [
 ];
 
 const Careers = () => {
-  const handleSendOtpClick = async (phone: string, generatedOtpCode: string) => {
-    try {
-      const result = await sendOTP(phone, generatedOtpCode, {
-        orgName: "ABHINAV BHARAT FOUNDATION"
-      });
-      if (result.success) {
-        console.log('OTP sent successfully!', result.messageId);
-      } else {
-        console.error('Failed to send OTP:', result.error);
-      }
-    } catch (error) {
-      console.error('Unexpected error sending OTP:', error);
-    }
-  };
-
   return (
     <div className="min-h-screen">
       <section className="relative bg-gradient-to-br from-primary-900 via-primary-800 to-primary-900 text-white py-24 overflow-hidden">

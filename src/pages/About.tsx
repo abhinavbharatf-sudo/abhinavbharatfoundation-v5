@@ -75,7 +75,7 @@ const About = () => {
               <span className="block text-primary-200">Rural India</span>
             </h1>
             <p className="text-xl text-primary-200 leading-relaxed">
-              Since 2015, Abhinav Bharat Foundation has been at the forefront of rural transformation,
+              Since 2016, Abhinav Bharat Foundation has been at the forefront of rural transformation,
               empowering communities through innovation, sustainable agriculture, and inclusive development.
             </p>
           </motion.div>

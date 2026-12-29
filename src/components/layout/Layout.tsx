@@ -1,28 +1,24 @@
-import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
-import Header from './Header';
-import Footer from './Footer';
+import { resolveLayoutMode } from '../../lib/config/layoutConfig';
+import StandalonePortalLayout from './StandalonePortalLayout';
+import FoundationWebsiteLayout from './FoundationWebsiteLayout';
 
 interface LayoutProps {
   children: React.ReactNode;
 }
 
+/**
+ * Centralized environment-aware layout dispatcher:
+ * - Production -> StandalonePortalLayout (Foundation Header & Footer hidden)
+ * - Development / Testing / Preview / VITE_LAYOUT_MODE=foundation -> FoundationWebsiteLayout
+ */
 const Layout = ({ children }: LayoutProps) => {
-  const location = useLocation();
+  const layoutMode = resolveLayoutMode();
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [location.pathname]);
+  if (layoutMode === 'standalone') {
+    return <StandalonePortalLayout>{children}</StandalonePortalLayout>;
+  }
 
-  return (
-    <div className="min-h-screen flex flex-col">
-      <Header />
-      <main className="flex-grow pt-[128px] md:pt-[156px] lg:pt-[168px]">
-        {children}
-      </main>
-      <Footer />
-    </div>
-  );
+  return <FoundationWebsiteLayout>{children}</FoundationWebsiteLayout>;
 };
 
 export default Layout;
