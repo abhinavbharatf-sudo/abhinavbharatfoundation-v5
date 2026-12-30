@@ -9,8 +9,34 @@ DRY_RUN="${DRY_RUN:-true}"
 CONFIRM_RESTORE="${CONFIRM_RESTORE:-NO}"
 ALLOW_PRODUCTION_RESTORE="${ALLOW_PRODUCTION_RESTORE:-NO}"
 
+# Fail closed on invalid DRY_RUN or env var identifier
+case "$DRY_RUN" in
+  true|false) ;;
+  *) echo "ERROR: DRY_RUN must be 'true' or 'false' (got '$DRY_RUN')" >&2; exit 1 ;;
+esac
+[[ "$TARGET_URL_ENV" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || {
+  echo "ERROR: invalid target env var name '$TARGET_URL_ENV'" >&2
+  exit 1
+}
+
+command -v sha256sum >/dev/null 2>&1 || { echo "ERROR: sha256sum not installed" >&2; exit 1; }
+command -v pg_restore >/dev/null 2>&1 || { echo "ERROR: pg_restore not installed" >&2; exit 1; }
+
 test -f "$ARCHIVE" || { echo "ERROR: backup archive not found: $ARCHIVE" >&2; exit 1; }
 test -f "${ARCHIVE}.sha256" || { echo "ERROR: mandatory checksum file missing: ${ARCHIVE}.sha256" >&2; exit 1; }
+
+# Reject tampered checksum files containing extra lines or referencing a different file
+ARCHIVE_NAME="$(basename -- "$ARCHIVE")"
+SHA_LINE_COUNT="$(wc -l < "${ARCHIVE}.sha256" | tr -d ' ')"
+[[ "$SHA_LINE_COUNT" -eq 1 ]] || {
+  echo "ERROR: checksum file must contain exactly one entry: ${ARCHIVE}.sha256" >&2
+  exit 1
+}
+SHA_FILE_ENTRY="$(awk '{sub(/^[*]/, "", $2); print $2}' "${ARCHIVE}.sha256")"
+[[ "$SHA_FILE_ENTRY" == "$ARCHIVE_NAME" ]] || {
+  echo "ERROR: checksum file target mismatch (expected '$ARCHIVE_NAME')" >&2
+  exit 1
+}
 
 (cd -- "$(dirname -- "$ARCHIVE")" && sha256sum -c -- "$(basename -- "${ARCHIVE}.sha256")")
 TOC_LINES="$(pg_restore --list "$ARCHIVE" | wc -l | tr -d ' ')"
@@ -23,6 +49,12 @@ fi
 
 TARGET_URL="${!TARGET_URL_ENV:-}"
 [[ -n "$TARGET_URL" ]] || { echo "ERROR: target env var '$TARGET_URL_ENV' is unset" >&2; exit 1; }
+
+# Hard fail-closed block against quarantined legacy ref
+if [[ "$TARGET_URL" == *"dmtetjahbxedugszztla"* ]]; then
+  echo "ERROR: refusing restore into quarantined legacy project ref dmtetjahbxedugszztla" >&2
+  exit 1
+fi
 
 # Hard fail-closed guard against accidental Production restore
 if [[ "$TARGET_URL" == *"ehqpudikkkedgmsvycks"* && "$ALLOW_PRODUCTION_RESTORE" != "YES_I_APPROVE_PROD_RESTORE" ]]; then

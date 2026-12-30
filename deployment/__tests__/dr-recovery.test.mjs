@@ -136,16 +136,30 @@ test('P0.3 Storage Backup/Restore: full synthetic export, verify, restore & tamp
     sha256(path.join(srcDir, 'cand-001', 'id-proof.pdf')),
   );
 
-  // Tamper 1 object and confirm restore rejects atomically
+  // Tamper 1 object (length change -> size mismatch) and confirm restore rejects atomically
   fs.writeFileSync(path.join(backupDir, 'objects', 'candidate-docs', 'cand-001', 'id-proof.pdf'), 'TAMPERED');
-  const tamper = spawnSync(process.execPath, [
+  const tamperSize = spawnSync(process.execPath, [
     path.join(DEPLOY_DIR, 'restore-supabase-storage.mjs'),
     '--manifest', manifestPath,
     '--backup-dir', backupDir,
     '--target-dir', path.join(tmp, 'restored-2'),
   ], { encoding: 'utf8' });
-  assert.notEqual(tamper.status, 0);
-  assert.match(tamper.stderr, /SHA-256 mismatch/);
+  assert.notEqual(tamperSize.status, 0);
+  assert.match(tamperSize.stderr, /size mismatch|SHA-256 mismatch/i);
+
+  // Tamper 1 object (same length -> SHA-256 mismatch) and confirm restore rejects atomically
+  const origBytes = fs.readFileSync(path.join(srcDir, 'cand-001', 'id-proof.pdf'));
+  const flipped = Buffer.from(origBytes);
+  flipped[0] = flipped[0] ^ 0xff;
+  fs.writeFileSync(path.join(backupDir, 'objects', 'candidate-docs', 'cand-001', 'id-proof.pdf'), flipped);
+  const tamperSha = spawnSync(process.execPath, [
+    path.join(DEPLOY_DIR, 'restore-supabase-storage.mjs'),
+    '--manifest', manifestPath,
+    '--backup-dir', backupDir,
+    '--target-dir', path.join(tmp, 'restored-3'),
+  ], { encoding: 'utf8' });
+  assert.notEqual(tamperSha.status, 0);
+  assert.match(tamperSha.stderr, /SHA-256 mismatch/i);
 
   fs.rmSync(tmp, { recursive: true, force: true });
 });

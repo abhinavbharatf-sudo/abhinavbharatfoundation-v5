@@ -48,11 +48,21 @@ jobs:
       - name: Fail-closed rollback confirmation & archive name validation
         run: |
           set -euo pipefail
-          if [ "${CONFIRM_ROLLBACK:-BLOCKED}" != "ROLLBACK-CAREERS-LIVE" ]; then
+          if [[ "${CONFIRM_ROLLBACK:-BLOCKED}" != "ROLLBACK-CAREERS-LIVE" ]]; then
             echo "::error::Careers rollback blocked — explicit ROLLBACK-CAREERS-LIVE confirmation not provided."
             exit 1
           fi
-          if ! echo "$BACKUP_FILE" | grep -Eq '^careers-backup-[A-Za-z0-9._-]+\.tar\.gz$'; then
+          for v in SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!v:-}" ]]; then
+              echo "::error::Missing required environment secret: $v"
+              exit 1
+            fi
+          done
+          if [[ ! "$SSH_PORT" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid SSH_PORT (must be numeric)"
+            exit 1
+          fi
+          if [[ "$BACKUP_FILE" == *".."* || "$BACKUP_FILE" == */* || ! "$BACKUP_FILE" =~ ^careers-backup-[A-Za-z0-9._-]+\.tar\.gz$ ]]; then
             echo "::error::Invalid Careers backup archive filename: $BACKUP_FILE"
             exit 1
           fi
@@ -73,8 +83,10 @@ jobs:
           trap 'rm -f "$HOME/.ssh/deploy_ed25519" "$HOME/.ssh/known_hosts"' EXIT
           scp -P "$SSH_PORT" -i "$HOME/.ssh/deploy_ed25519" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes \
             deployment/rollback.sh deployment/verify-live.sh "${SSH_USER}@${SSH_HOST}:/home/abhinavb/"
-          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" \
-            "DRY_RUN=false CONFIRM_PROD_MUTATION=YES_I_APPROVE bash /home/abhinavb/rollback.sh careers '${BACKUP_DIR}/${BACKUP_FILE}' '${TARGET_DOCROOT}'"
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" bash -s -- "$SITE_KEY" "${BACKUP_DIR}/${BACKUP_FILE}" "$TARGET_DOCROOT" << 'EOF'
+            set -euo pipefail
+            DRY_RUN=false CONFIRM_PROD_MUTATION=YES_I_APPROVE bash /home/abhinavb/rollback.sh "$1" "$2" "$3"
+          EOF
 
       - name: Cleanup ephemeral SSH key
         if: always()

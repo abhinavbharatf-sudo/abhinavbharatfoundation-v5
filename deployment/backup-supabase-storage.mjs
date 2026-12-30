@@ -45,7 +45,59 @@ function walkFiles(dir, base = dir) {
   return results.sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
+function isSafeBucketName(bucket) {
+  return (
+    typeof bucket === 'string' &&
+    bucket.length > 0 &&
+    !bucket.includes('..') &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(bucket)
+  );
+}
+
+function isSafeRelativePath(rel) {
+  if (typeof rel !== 'string' || rel.length === 0) return false;
+  if (rel.includes('\0') || rel.includes('\\')) return false;
+  if (path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) return false;
+  return !rel.split('/').some((seg) => seg === '..' || seg === '.' || seg === '');
+}
+
+function resolveWithin(rootDir, relPath) {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(resolvedRoot, relPath);
+  if (!resolvedTarget.startsWith(resolvedRoot + path.sep)) {
+    throw new Error(`Unsafe path escapes target root: ${relPath}`);
+  }
+  return resolvedTarget;
+}
+
+function copyFileAtomic(src, dest) {
+  const tmpDest = `${dest}.partial`;
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  try {
+    fs.copyFileSync(src, tmpDest);
+    fs.renameSync(tmpDest, dest);
+  } catch (err) {
+    fs.rmSync(tmpDest, { force: true });
+    throw err;
+  }
+}
+
+function writeFileAtomic(filePath, content) {
+  const tmpPath = `${filePath}.partial`;
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  try {
+    fs.writeFileSync(tmpPath, content, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    fs.rmSync(tmpPath, { force: true });
+    throw err;
+  }
+}
+
 function backupFromLocalDir(sourceDir, outDir, bucket) {
+  if (!isSafeBucketName(bucket)) {
+    throw new Error(`Unsafe bucket name rejected: ${bucket}`);
+  }
   if (!fs.existsSync(sourceDir)) {
     throw new Error(`Source directory not found: ${sourceDir}`);
   }
@@ -55,12 +107,11 @@ function backupFromLocalDir(sourceDir, outDir, bucket) {
   const objects = [];
 
   for (const file of files) {
-    if (file.rel.includes('..')) {
+    if (!isSafeRelativePath(file.rel)) {
       throw new Error(`Unsafe path rejected: ${file.rel}`);
     }
-    const dest = path.join(bucketOut, file.rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(file.full, dest);
+    const dest = resolveWithin(bucketOut, file.rel);
+    copyFileAtomic(file.full, dest);
     const stat = fs.statSync(dest);
     objects.push({
       bucket,
@@ -79,20 +130,31 @@ function backupFromLocalDir(sourceDir, outDir, bucket) {
     objects,
   };
   const manifestPath = path.join(outDir, `storage-${bucket}-manifest.json`);
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2));
   console.log(`OK: exported ${objects.length} object(s) from bucket '${bucket}' -> ${manifestPath}`);
 }
 
 const args = parseArgs(process.argv);
-if (!args.bucket || !args['out-dir']) {
+if (typeof args.bucket !== 'string' || typeof args['out-dir'] !== 'string') {
   console.error('Usage: backup-supabase-storage.mjs --bucket <name> --out-dir <dir> [--source-dir <dir>] [--project-ref <ref>]');
   process.exit(1);
 }
+if (!isSafeBucketName(args.bucket)) {
+  console.error(`ERROR: unsafe bucket name rejected: ${args.bucket}`);
+  process.exit(1);
+}
 
-if (args['source-dir']) {
+if (typeof args['source-dir'] === 'string') {
   backupFromLocalDir(args['source-dir'], args['out-dir'], args.bucket);
+} else if (args['source-dir'] === true) {
+  console.error('ERROR: --source-dir requires a directory path');
+  process.exit(1);
 } else {
   const ref = args['project-ref'];
+  if (ref === 'dmtetjahbxedugszztla') {
+    console.error('ERROR: quarantined legacy Supabase project ref is blocked');
+    process.exit(1);
+  }
   if (ref !== 'vlpschmvotaunsxcunnn' && ref !== 'ehqpudikkkedgmsvycks') {
     console.error('ERROR: --project-ref must be canonical Staging or Production ref');
     process.exit(1);

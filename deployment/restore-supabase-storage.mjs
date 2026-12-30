@@ -28,36 +28,109 @@ function sha256File(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
+function isSafeBucketName(bucket) {
+  return (
+    typeof bucket === 'string' &&
+    bucket.length > 0 &&
+    !bucket.includes('..') &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(bucket)
+  );
+}
+
+function isSafeRelativePath(rel) {
+  if (typeof rel !== 'string' || rel.length === 0) return false;
+  if (rel.includes('\0') || rel.includes('\\')) return false;
+  if (path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) return false;
+  return !rel.split('/').some((seg) => seg === '..' || seg === '.' || seg === '');
+}
+
+function resolveWithin(rootDir, relPath) {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(resolvedRoot, relPath);
+  if (!resolvedTarget.startsWith(resolvedRoot + path.sep)) {
+    throw new Error(`Unsafe path escapes root directory: ${relPath}`);
+  }
+  return resolvedTarget;
+}
+
+function copyFileAtomic(src, dest) {
+  const tmpDest = `${dest}.partial`;
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  try {
+    fs.copyFileSync(src, tmpDest);
+    fs.renameSync(tmpDest, dest);
+  } catch (err) {
+    fs.rmSync(tmpDest, { force: true });
+    throw err;
+  }
+}
+
 const args = parseArgs(process.argv);
-if (!args.manifest || !args['backup-dir'] || !args['target-dir']) {
+if (
+  typeof args.manifest !== 'string' ||
+  typeof args['backup-dir'] !== 'string' ||
+  typeof args['target-dir'] !== 'string'
+) {
   console.error('Usage: restore-supabase-storage.mjs --manifest <file> --backup-dir <dir> --target-dir <dir> [--dry-run]');
   process.exit(1);
 }
 
-const manifest = JSON.parse(fs.readFileSync(args.manifest, 'utf8'));
-if (!Array.isArray(manifest.objects) || !manifest.bucket) {
-  console.error('ERROR: invalid storage backup manifest format');
+let manifest;
+try {
+  manifest = JSON.parse(fs.readFileSync(args.manifest, 'utf8'));
+} catch {
+  console.error('ERROR: failed to read or parse storage backup manifest JSON');
+  process.exit(1);
+}
+if (!manifest || !Array.isArray(manifest.objects) || !isSafeBucketName(manifest.bucket)) {
+  console.error('ERROR: invalid storage backup manifest format or unsafe bucket name');
+  process.exit(1);
+}
+if (typeof manifest.object_count === 'number' && manifest.object_count !== manifest.objects.length) {
+  console.error('ERROR: manifest object_count mismatch (corrupted or tampered)');
   process.exit(1);
 }
 
 // Phase 1: Verify ALL objects BEFORE restoring ANY file (atomic safety)
+const srcRoot = path.join(args['backup-dir'], 'objects', manifest.bucket);
+const destRoot = path.join(args['target-dir'], manifest.bucket);
+const seenPaths = new Set();
 const verified = [];
 for (const obj of manifest.objects) {
-  if (!obj.path || obj.path.includes('..') || path.isAbsolute(obj.path)) {
-    console.error(`ERROR: unsafe object path rejected: ${obj.path}`);
+  if (!obj || !isSafeRelativePath(obj.path)) {
+    console.error(`ERROR: unsafe object path rejected: ${obj && obj.path}`);
     process.exit(1);
   }
-  const src = path.join(args['backup-dir'], 'objects', manifest.bucket, obj.path);
+  if (seenPaths.has(obj.path)) {
+    console.error(`ERROR: duplicate object path rejected: ${obj.path}`);
+    process.exit(1);
+  }
+  seenPaths.add(obj.path);
+  if (typeof obj.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(obj.sha256)) {
+    console.error(`ERROR: invalid SHA-256 format for object '${obj.path}'`);
+    process.exit(1);
+  }
+  const src = resolveWithin(srcRoot, obj.path);
+  const dest = resolveWithin(destRoot, obj.path);
   if (!fs.existsSync(src)) {
     console.error(`ERROR: missing backup object: ${obj.path}`);
     process.exit(1);
   }
+  const stat = fs.lstatSync(src);
+  if (!stat.isFile()) {
+    console.error(`ERROR: backup object is not a regular file: ${obj.path}`);
+    process.exit(1);
+  }
+  if (typeof obj.size_bytes === 'number' && stat.size !== obj.size_bytes) {
+    console.error(`ERROR: size mismatch for object '${obj.path}' (corrupted or tampered)`);
+    process.exit(1);
+  }
   const actualHash = sha256File(src);
-  if (actualHash !== obj.sha256) {
+  if (actualHash !== obj.sha256.toLowerCase()) {
     console.error(`ERROR: SHA-256 mismatch for object '${obj.path}' (corrupted or tampered)`);
     process.exit(1);
   }
-  verified.push({ obj, src });
+  verified.push({ obj, src, dest });
 }
 
 if (args['dry-run']) {
@@ -65,12 +138,9 @@ if (args['dry-run']) {
   process.exit(0);
 }
 
-// Phase 2: Copy verified objects into isolated destination
-const destRoot = path.join(args['target-dir'], manifest.bucket);
+// Phase 2: Copy verified objects atomically into isolated destination
 fs.mkdirSync(destRoot, { recursive: true });
-for (const { obj, src } of verified) {
-  const dest = path.join(destRoot, obj.path);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.copyFileSync(src, dest);
+for (const { src, dest } of verified) {
+  copyFileAtomic(src, dest);
 }
 console.log(`OK: restored ${verified.length} verified object(s) into ${destRoot}`);

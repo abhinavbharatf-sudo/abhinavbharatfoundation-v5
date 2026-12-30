@@ -12,7 +12,7 @@
 - `VITE_TURNSTILE_SITE_KEY` — Production Cloudflare Turnstile sitekey (`careers.abfindiagov.org` allowlisted).
 
 ## Environment: `production-main` (Manual Reviewer Required; `main` Branch Only)
-- `MAIN_SSH_HOST`, `MAIN_SSH_PORT`, `MAIN_SSH_USER`, `MAIN_SSH_PRIVATE_KEY`, `MAIN_SSH_KNOWN_HOSTS`
+- `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS` (scoped to `production-main`; consumed by `main-deploy-live.yml` and `main-rollback.yml`)
 
 ## Environment: `production-careers` (Manual Reviewer Required; `main` Branch Only)
-- `CAREERS_SSH_HOST`, `CAREERS_SSH_PORT`, `CAREERS_SSH_USER`, `CAREERS_SSH_PRIVATE_KEY`, `CAREERS_SSH_KNOWN_HOSTS`
+- `SSH_HOST`, `SSH_PORT`, `SSH_USER`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS` (scoped to `production-careers`; consumed by `careers-deploy-live.yml` and `careers-rollback.yml`)
