@@ -69,7 +69,8 @@ test('zero-cost local DR: encryption key check rejects missing key and key insid
   const root = makeTempDir('abf-key-check-');
   try {
     ensureLocalLayout(root);
-    assert.equal(checkEncryptionKeyAvailable({}, root).available, false);
+    const missingVault = path.join(root, 'nonexistent.dpapi');
+    assert.equal(checkEncryptionKeyAvailable({ BACKUP_DPAPI_VAULT_PATH: missingVault }, root).available, false);
     const badKeyPath = path.join(root, 'key.txt');
     fs.writeFileSync(badKeyPath, crypto.randomBytes(32).toString('base64'));
     const insideCheck = checkEncryptionKeyAvailable({ BACKUP_ENCRYPTION_KEY_FILE: badKeyPath }, root);
@@ -151,6 +152,7 @@ test('zero-cost local DR: live-prod mode fails closed (exit 2) when credentials 
     delete cleanEnv.BACKUP_ENCRYPTION_KEY;
     delete cleanEnv.BACKUP_ENCRYPTION_KEY_FILE;
     delete cleanEnv.PROD_DATABASE_URL;
+    cleanEnv.BACKUP_DPAPI_VAULT_PATH = path.join(root, 'nonexistent.dpapi');
 
     const r = spawnSync('node', [BACKUP_SCRIPT, '--mode', 'live-prod', '--backup-root', root], {
       env: cleanEnv,
