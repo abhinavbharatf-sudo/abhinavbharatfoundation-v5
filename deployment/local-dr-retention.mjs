@@ -208,63 +208,77 @@ export function evaluateLocalRetention({
       });
     }
 
-    // Sort newest first
-    verified.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime() || b.name.localeCompare(a.name));
-
-    const keepSet = new Set();
-    const keptDays = new Set();
-    const keptWeeks = new Set();
-
-    // Always protect at least the single newest verified backup
-    if (verified.length > 0) {
-      keepSet.add(verified[0].name);
+    // Group storage backups independently per bucket (storage:<bucket_name>)
+    // so 10 buckets taken on the same day NEVER prune each other.
+    const groups = new Map();
+    for (const item of verified) {
+      let groupKey = currentScope;
+      if (currentScope === 'storage') {
+        const bMatch = item.name.match(/^\w+_\w+_\d{8}T\d{6}Z_([a-z0-9][a-z0-9-]*)\.tar\.gz\.enc$/i);
+        groupKey = bMatch ? `storage:${bMatch[1].toLowerCase()}` : `storage:${item.name}`;
+      }
+      if (!groups.has(groupKey)) groups.set(groupKey, []);
+      groups.get(groupKey).push(item);
     }
 
-    for (const item of verified) {
-      if (keptDays.size < dailyKeep && !keptDays.has(item.dayKey)) {
-        keptDays.add(item.dayKey);
-        keepSet.add(item.name);
-      }
-      if (keptWeeks.size < weeklyKeep && !keptWeeks.has(item.weekKey)) {
-        keptWeeks.add(item.weekKey);
-        keepSet.add(item.name);
-      }
-    }
+    for (const [groupKey, items] of groups.entries()) {
+      items.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime() || b.name.localeCompare(a.name));
 
-    for (const item of verified) {
-      if (keepSet.has(item.name)) {
-        const reason = verified[0].name === item.name
-          ? 'NEWEST_OR_ONLY_VERIFIED_BACKUP'
-          : 'WITHIN_DAILY_OR_WEEKLY_RETENTION';
-        decisions.push({
-          scope: currentScope,
-          file: item.name,
-          day: item.dayKey,
-          week: item.weekKey,
-          action: 'RETAIN',
-          reason,
-        });
-      } else if (apply && keepSet.size >= 1) {
-        fs.unlinkSync(item.fullPath);
-        if (fs.existsSync(item.shaPath)) fs.unlinkSync(item.shaPath);
-        if (fs.existsSync(item.metaPath)) fs.unlinkSync(item.metaPath);
-        decisions.push({
-          scope: currentScope,
-          file: item.name,
-          day: item.dayKey,
-          week: item.weekKey,
-          action: 'PRUNED',
-          reason: 'EXCEEDED_7D_4W_POLICY_VERIFIED',
-        });
-      } else {
-        decisions.push({
-          scope: currentScope,
-          file: item.name,
-          day: item.dayKey,
-          week: item.weekKey,
-          action: 'WOULD_PRUNE',
-          reason: 'DRY_RUN_EXCEEDED_7D_4W_POLICY_VERIFIED',
-        });
+      const keepSet = new Set();
+      const keptDays = new Set();
+      const keptWeeks = new Set();
+
+      // Always protect at least the single newest verified backup in THIS group
+      if (items.length > 0) {
+        keepSet.add(items[0].name);
+      }
+
+      for (const item of items) {
+        if (keptDays.size < dailyKeep && !keptDays.has(item.dayKey)) {
+          keptDays.add(item.dayKey);
+          keepSet.add(item.name);
+        }
+        if (keptWeeks.size < weeklyKeep && !keptWeeks.has(item.weekKey)) {
+          keptWeeks.add(item.weekKey);
+          keepSet.add(item.name);
+        }
+      }
+
+      for (const item of items) {
+        if (keepSet.has(item.name)) {
+          const reason = items[0].name === item.name
+            ? 'NEWEST_OR_ONLY_VERIFIED_BACKUP'
+            : 'WITHIN_DAILY_OR_WEEKLY_RETENTION';
+          decisions.push({
+            scope: groupKey,
+            file: item.name,
+            day: item.dayKey,
+            week: item.weekKey,
+            action: 'RETAIN',
+            reason,
+          });
+        } else if (apply && keepSet.size >= 1) {
+          fs.unlinkSync(item.fullPath);
+          if (fs.existsSync(item.shaPath)) fs.unlinkSync(item.shaPath);
+          if (fs.existsSync(item.metaPath)) fs.unlinkSync(item.metaPath);
+          decisions.push({
+            scope: groupKey,
+            file: item.name,
+            day: item.dayKey,
+            week: item.weekKey,
+            action: 'PRUNED',
+            reason: 'EXCEEDED_7D_4W_POLICY_VERIFIED',
+          });
+        } else {
+          decisions.push({
+            scope: groupKey,
+            file: item.name,
+            day: item.dayKey,
+            week: item.weekKey,
+            action: 'WOULD_PRUNE',
+            reason: 'DRY_RUN_EXCEEDED_7D_4W_POLICY_VERIFIED',
+          });
+        }
       }
     }
   }

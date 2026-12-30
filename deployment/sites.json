@@ -1,0 +1,101 @@
+{
+  "schema_version": "1.0",
+  "project": "ABF-V5",
+  "cost_target_inr": 0,
+  "shared_services": {
+    "supabase": {
+      "production_project_ref": "ehqpudikkkedgmsvycks",
+      "staging_project_ref": "vlpschmvotaunsxcunnn",
+      "quarantined_project_ref": "dmtetjahbxedugszztla",
+      "region": "ap-south-1",
+      "storage_buckets": [
+        "vault-files",
+        "candidate-documents",
+        "appointment-letters",
+        "grievance-attachments",
+        "job-postings",
+        "soil-reports",
+        "health-cards",
+        "workforce-identity",
+        "certificates",
+        "candidate-docs"
+      ],
+      "local_backup_root": "E:\\ABF_V5_DR_BACKUPS",
+      "encryption_vault_path": "%LOCALAPPDATA%\\ABF-V5-DR\\backup-key.dpapi"
+    }
+  },
+  "sites": [
+    {
+      "site_id": "main",
+      "domain": "abfindiagov.org",
+      "status": "production_under_construction",
+      "docroot": "public_html",
+      "source_path": "src/",
+      "build_command": "npm run build",
+      "artifact_path": "dist/",
+      "health_check_url": "https://abfindiagov.org/",
+      "hosting_configuration_reference": "documentation/HOSTINGRAJA_AND_DNS_RECOVERY_RUNBOOK.md#main",
+      "rollback_configuration": {
+        "script": "deployment/rollback.sh",
+        "site_key": "main",
+        "dry_run_default": true,
+        "auto_rollback_enabled": false
+      },
+      "backup_manifest": "manifests/main-latest.manifest.json",
+      "sha256_verification": true,
+      "release_history": "releases/main/",
+      "deployment_workflow": ".github/workflows/main-deploy-live.yml",
+      "rollback_workflow": ".github/workflows/main-rollback.yml",
+      "recovery_runbook": "documentation/HOSTINGRAJA_AND_DNS_RECOVERY_RUNBOOK.md",
+      "uses_shared_supabase": true
+    },
+    {
+      "site_id": "careers",
+      "domain": "careers.abfindiagov.org",
+      "status": "production_active",
+      "docroot": "careers.abfindiagov.org",
+      "source_path": "src/careers/",
+      "build_command": "npm run build",
+      "artifact_path": "dist/",
+      "health_check_url": "https://careers.abfindiagov.org/",
+      "hosting_configuration_reference": "documentation/HOSTINGRAJA_AND_DNS_RECOVERY_RUNBOOK.md#careers",
+      "rollback_configuration": {
+        "script": "deployment/rollback.sh",
+        "site_key": "careers",
+        "dry_run_default": true,
+        "auto_rollback_enabled": false
+      },
+      "backup_manifest": "manifests/careers-latest.manifest.json",
+      "sha256_verification": true,
+      "release_history": "releases/careers/",
+      "deployment_workflow": ".github/workflows/careers-deploy-live.yml",
+      "rollback_workflow": ".github/workflows/careers-rollback.yml",
+      "recovery_runbook": "documentation/HOSTINGRAJA_AND_DNS_RECOVERY_RUNBOOK.md",
+      "uses_shared_supabase": true
+    },
+    {
+      "site_id": "partners",
+      "domain": "partners.abfindiagov.org",
+      "status": "planned_not_deployed",
+      "docroot": "partners.abfindiagov.org",
+      "source_path": "TBD",
+      "build_command": "TBD",
+      "artifact_path": "TBD",
+      "health_check_url": "https://partners.abfindiagov.org/",
+      "hosting_configuration_reference": "documentation/HOSTINGRAJA_AND_DNS_RECOVERY_RUNBOOK.md#partners",
+      "rollback_configuration": {
+        "script": "deployment/rollback.sh",
+        "site_key": "partners",
+        "dry_run_default": true,
+        "auto_rollback_enabled": false
+      },
+      "backup_manifest": "manifests/partners-latest.manifest.json",
+      "sha256_verification": true,
+      "release_history": "releases/partners/",
+      "deployment_workflow": "TBD (onboard via reusable multi-site workflow)",
+      "rollback_workflow": "TBD (onboard via reusable multi-site workflow)",
+      "recovery_runbook": "documentation/HOSTINGRAJA_AND_DNS_RECOVERY_RUNBOOK.md",
+      "uses_shared_supabase": true
+    }
+  ]
+}
