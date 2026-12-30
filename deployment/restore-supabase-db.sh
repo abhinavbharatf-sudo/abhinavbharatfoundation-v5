@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # restore-supabase-db.sh — Safe PostgreSQL restore with mandatory SHA-256 check,
-# TOC validation, DRY_RUN default, and Production write protection.
+# TOC validation, DRY_RUN default, env-only credential passing (zero password on argv),
+# and hard Production/Staging/Quarantined restore protection.
 set -euo pipefail
+set +x 2>/dev/null || true
 
 ARCHIVE="${1:?Usage: restore-supabase-db.sh <backup.dump> <target_db_url_env>}"
 TARGET_URL_ENV="${2:-ISOLATED_RESTORE_DB_URL}"
@@ -73,5 +75,55 @@ fi
   exit 1
 }
 
-pg_restore --no-owner --no-acl --clean --if-exists --dbname="$TARGET_URL" "$ARCHIVE"
+# Parse PostgreSQL URI into libpq env vars (NEVER pass password on CLI argv)
+parse_pg_uri() {
+  local raw="$1"
+  local rest="${raw#*://}"
+  if [[ "$rest" == "$raw" ]]; then
+    echo "ERROR: invalid target database URL scheme" >&2
+    return 1
+  fi
+  local auth_host="${rest%%/*}"
+  local path_q=""
+  [[ "$rest" == */* ]] && path_q="${rest#*/}"
+  local db_part="${path_q%%\?*}"
+  local query_part=""
+  [[ "$path_q" == *\?* ]] && query_part="${path_q#*\?}"
+
+  local userinfo="" hostport="$auth_host"
+  if [[ "$auth_host" == *@* ]]; then
+    userinfo="${auth_host%@*}"
+    hostport="${auth_host##*@}"
+  fi
+  if [[ "$userinfo" == *:* ]]; then
+    PGUSER="${userinfo%%:*}"
+    PGPASSWORD="${userinfo#*:}"
+  else
+    PGUSER="$userinfo"
+    PGPASSWORD=""
+  fi
+  if [[ "$hostport" == *:* ]]; then
+    PGHOST="${hostport%%:*}"
+    PGPORT="${hostport##*:}"
+  else
+    PGHOST="$hostport"
+    PGPORT="5432"
+  fi
+  PGDATABASE="${db_part:-postgres}"
+  PGSSLMODE="require"
+  if [[ "$query_part" =~ sslmode=([A-Za-z-]+) ]]; then
+    PGSSLMODE="${BASH_REMATCH[1]}"
+  fi
+  export PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE
+}
+
+cleanup() {
+  unset PGPASSWORD TARGET_URL 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+(
+  parse_pg_uri "$TARGET_URL"
+  pg_restore --no-owner --no-acl --clean --if-exists --dbname="$PGDATABASE" "$ARCHIVE"
+)
 echo "OK: restored $ARCHIVE ($TOC_LINES TOC entries) into target referenced by $TARGET_URL_ENV"

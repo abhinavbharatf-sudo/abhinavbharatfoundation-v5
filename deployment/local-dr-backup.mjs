@@ -25,6 +25,7 @@ import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { evaluateLocalRetention } from './local-dr-retention.mjs';
+import { getDefaultVaultPath, getVaultStatus, loadVaultKey } from './windows-dpapi-vault.mjs';
 
 export const PROD_REF = 'ehqpudikkkedgmsvycks';
 export const STAGING_REF = 'vlpschmvotaunsxcunnn';
@@ -172,13 +173,37 @@ export function checkEncryptionKeyAvailable(env = process.env, backupRoot = DEFA
       };
     }
   }
+  const vaultPath = env.BACKUP_DPAPI_VAULT_PATH || getDefaultVaultPath();
+  const dpapiStatus = getVaultStatus(vaultPath, backupRoot);
+  if (dpapiStatus.initialized && dpapiStatus.safe_location) {
+    return {
+      available: true,
+      source: 'windows-dpapi-vault',
+      format_valid: true,
+      key_inside_backup_root: false,
+      vault_path: dpapiStatus.vault_path,
+    };
+  }
   return {
     available: false,
     source: 'missing',
     format_valid: false,
     key_inside_backup_root: false,
+    dpapi_supported: dpapiStatus.supported,
+    dpapi_initialized: dpapiStatus.initialized,
     error: 'ENCRYPTION_KEY_NOT_INITIALIZED',
   };
+}
+
+export function summarizeOrchestrationStatus({ dbOk, bucketResults = [] }) {
+  const expectedCount = CANONICAL_PROD_BUCKETS.length;
+  const okBuckets = bucketResults.filter((b) => b.status === 'OK').length;
+  const failedBuckets = bucketResults.filter((b) => b.status !== 'OK');
+  if (!dbOk && okBuckets === 0) return { status: 'BLOCKED', ok_buckets: okBuckets, failed_buckets: failedBuckets.length, expected_buckets: expectedCount };
+  if (dbOk && bucketResults.length === expectedCount && failedBuckets.length === 0) {
+    return { status: 'COMPLETE', ok_buckets: okBuckets, failed_buckets: 0, expected_buckets: expectedCount };
+  }
+  return { status: 'PARTIAL', ok_buckets: okBuckets, failed_buckets: failedBuckets.length, expected_buckets: expectedCount };
 }
 
 function findPgBin(exeName) {
@@ -445,8 +470,19 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
       return report;
     }
 
-    // All prerequisites present -> perform live read-only DB dump + pg_restore --list + encrypt
+    // Resolve runtime encryption key strictly in-memory if using DPAPI vault
+    const encryptBaseEnv = { ...process.env };
+    if (keyCheck.source === 'windows-dpapi-vault') {
+      encryptBaseEnv.BACKUP_ENCRYPTION_KEY = loadVaultKey({
+        vaultPath: process.env.BACKUP_DPAPI_VAULT_PATH || getDefaultVaultPath(),
+        backupRoot,
+      });
+    }
+
+    // All prerequisites present -> perform live read-only DB dump + pg_restore --list + encrypt + 10-bucket Storage export
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'abf-prod-dr-'));
+    let dbOk = false;
+    const bucketResults = [];
     try {
       const partialDump = path.join(tempDir, `prod_${PROD_REF}_${runId}.dump.partial`);
       const verifiedDump = path.join(tempDir, `prod_${PROD_REF}_${runId}.dump`);
@@ -467,25 +503,64 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
       if (process.env.BACKUP_ENCRYPTION_KEY_FILE) encArgs.push('--key-file', process.env.BACKUP_ENCRYPTION_KEY_FILE);
       // Least-privilege env: NEVER pass SUPABASE_DB_URL / SUPABASE_SERVICE_ROLE_KEY to encrypt-backup.mjs
       const encRun = spawnSync('node', encArgs, {
-        env: buildMinimalEncryptEnv(process.env),
+        env: buildMinimalEncryptEnv(encryptBaseEnv),
         encoding: 'utf8',
       });
       if (encRun.status !== 0) {
         throw new Error(`DB_ENCRYPT_FAILED: ${redactText(encRun.stderr, secrets)}`);
       }
+      dbOk = true;
       report.steps.database_backup = {
         status: 'LIVE_PRODUCTION_VERIFIED',
         encrypted_file: path.basename(finalEnc),
         sha256: sha256File(finalEnc),
       };
+
+      // Orchestrate all 10 canonical private Storage buckets (service_role is NOT read-only; flagged honestly)
+      for (const bucket of CANONICAL_PROD_BUCKETS) {
+        const bOut = path.join(tempDir, 'storage', bucket);
+        fs.mkdirSync(bOut, { recursive: true });
+        const stRun = spawnSync(
+          'node',
+          [STORAGE_BACKUP_SCRIPT, '--mode', 'remote', '--project-ref', PROD_REF, '--bucket', bucket, '--out-dir', bOut],
+          {
+            env: {
+              PATH: process.env.PATH || process.env.Path || '',
+              SystemRoot: process.env.SystemRoot || 'C:\\Windows',
+              TEMP: process.env.TEMP || os.tmpdir(),
+              TMP: process.env.TMP || os.tmpdir(),
+              SUPABASE_URL: supabaseUrl,
+              SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+            },
+            encoding: 'utf8',
+          }
+        );
+        if (stRun.status !== 0) {
+          bucketResults.push({ bucket, status: 'FAILED', exit_code: stRun.status });
+        } else {
+          bucketResults.push({ bucket, status: 'OK', exit_code: 0 });
+        }
+      }
+      report.steps.storage_backup = {
+        note: 'service_role bypasses RLS and is NOT read-only',
+        buckets: bucketResults,
+      };
     } finally {
+      delete encryptBaseEnv.BACKUP_ENCRYPTION_KEY;
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
 
+    const summary = summarizeOrchestrationStatus({ dbOk, bucketResults });
+    report.completeness = summary;
+    report.status = summary.status;
+
     releaseLock();
     releaseLock = null;
-    report.steps.retention_dry_run = evaluateLocalRetention({ backupRoot, apply: false });
-    report.status = 'LIVE_PARTIAL_DB_ONLY';
+    if (report.status === 'COMPLETE') {
+      report.steps.retention_dry_run = evaluateLocalRetention({ backupRoot, apply: false });
+    } else {
+      report.steps.retention_dry_run = { skipped: true, reason: `BACKUP_NOT_COMPLETE_${report.status}` };
+    }
     return report;
   } catch (err) {
     report.status = 'FAIL';
@@ -512,5 +587,5 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || proc
     : runLiveProdBackup(backupRoot, minFreeGb);
 
   console.log(JSON.stringify(report, null, 2));
-  process.exit(report.status === 'SYNTHETIC_PASS' || report.status === 'LIVE_PARTIAL_DB_ONLY' ? 0 : 2);
+  process.exit(report.status === 'SYNTHETIC_PASS' || report.status === 'COMPLETE' ? 0 : 2);
 }
