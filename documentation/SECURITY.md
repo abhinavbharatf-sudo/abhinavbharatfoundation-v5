@@ -19,3 +19,8 @@
 8. Obtain explicit owner authorization.
 9. Perform controlled Production recovery.
 10. Conduct post-incident review and update runbooks.
+
+## Incident Response Runbooks
+- [GitHub Account / Repository Compromise Runbook](RUNBOOK_GITHUB_COMPROMISE.md)
+- [HostingRaja / cPanel Compromise Runbook](RUNBOOK_HOSTINGRAJA_COMPROMISE.md)
+- [Supabase Compromise Runbook](RUNBOOK_SUPABASE_COMPROMISE.md)
