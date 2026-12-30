@@ -56,6 +56,12 @@ if [[ "$TARGET_URL" == *"dmtetjahbxedugszztla"* ]]; then
   exit 1
 fi
 
+# Hard fail-closed block against Staging ref
+if [[ "$TARGET_URL" == *"vlpschmvotaunsxcunnn"* ]]; then
+  echo "ERROR: refusing restore into Staging project ref vlpschmvotaunsxcunnn" >&2
+  exit 1
+fi
+
 # Hard fail-closed guard against accidental Production restore
 if [[ "$TARGET_URL" == *"ehqpudikkkedgmsvycks"* && "$ALLOW_PRODUCTION_RESTORE" != "YES_I_APPROVE_PROD_RESTORE" ]]; then
   echo "ERROR: refusing restore into Production ehqpudikkkedgmsvycks without explicit ALLOW_PRODUCTION_RESTORE=YES_I_APPROVE_PROD_RESTORE" >&2

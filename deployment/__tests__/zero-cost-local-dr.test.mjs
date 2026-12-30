@@ -15,6 +15,8 @@ import {
   acquireLock,
   verifyProductionProjectRef,
   checkEncryptionKeyAvailable,
+  buildPgEnvFromUrl,
+  buildMinimalEncryptEnv,
 } from '../local-dr-backup.mjs';
 import { evaluateLocalRetention } from '../local-dr-retention.mjs';
 
@@ -181,6 +183,31 @@ test('zero-cost local DR: synthetic-test mode passes end-to-end (DB encrypt/decr
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('security hardening: PG env builder keeps credentials off argv & encrypt env strips DB/Storage secrets', () => {
+  const dummyPass = 'SyntheticPass!123';
+  const dummyUrl = `postgresql://readonly_role:${encodeURIComponent(dummyPass)}@db.ehqpudikkkedgmsvycks.supabase.co:5432/postgres?sslmode=verify-full`;
+  const pgEnv = buildPgEnvFromUrl(dummyUrl, { PATH: 'C:\\bin' });
+  assert.equal(pgEnv.PGHOST, 'db.ehqpudikkkedgmsvycks.supabase.co');
+  assert.equal(pgEnv.PGPORT, '5432');
+  assert.equal(pgEnv.PGUSER, 'readonly_role');
+  assert.equal(pgEnv.PGPASSWORD, dummyPass);
+  assert.equal(pgEnv.PGDATABASE, 'postgres');
+  assert.equal(pgEnv.PGSSLMODE, 'verify-full');
+  assert.equal('SUPABASE_DB_URL' in pgEnv, false);
+
+  const encEnv = buildMinimalEncryptEnv({
+    PATH: 'C:\\bin',
+    SUPABASE_DB_URL: dummyUrl,
+    SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role',
+    PROD_DATABASE_URL: 'synthetic-legacy',
+    BACKUP_ENCRYPTION_KEY: 'synthetic-key',
+  });
+  assert.equal('SUPABASE_DB_URL' in encEnv, false);
+  assert.equal('SUPABASE_SERVICE_ROLE_KEY' in encEnv, false);
+  assert.equal('PROD_DATABASE_URL' in encEnv, false);
+  assert.equal(encEnv.BACKUP_ENCRYPTION_KEY, 'synthetic-key');
 });
 
 test('zero-cost local DR: SYNTHETIC isolated PostgreSQL 18.4 dump -> AES-256-GCM encrypt -> decrypt -> restore -> verify', {

@@ -347,6 +347,44 @@ function runSyntheticPipeline(backupRoot, minFreeGb) {
   return report;
 }
 
+export function buildPgEnvFromUrl(dbUrl, baseEnv = process.env) {
+  let parsed;
+  try {
+    parsed = new URL(dbUrl);
+  } catch {
+    throw new Error('INVALID_SUPABASE_DB_URL_FORMAT');
+  }
+  if (!/^postgres(ql)?:$/i.test(parsed.protocol)) {
+    throw new Error('INVALID_SUPABASE_DB_URL_PROTOCOL');
+  }
+  const childEnv = {
+    PATH: baseEnv.PATH || baseEnv.Path || '',
+    SystemRoot: baseEnv.SystemRoot || 'C:\\Windows',
+    TEMP: baseEnv.TEMP || os.tmpdir(),
+    TMP: baseEnv.TMP || os.tmpdir(),
+    PGHOST: parsed.hostname,
+    PGPORT: parsed.port || '5432',
+    PGUSER: decodeURIComponent(parsed.username || ''),
+    PGPASSWORD: decodeURIComponent(parsed.password || ''),
+    PGDATABASE: decodeURIComponent((parsed.pathname || '/postgres').replace(/^\//, '')) || 'postgres',
+    PGSSLMODE: parsed.searchParams.get('sslmode') || 'require',
+  };
+  return childEnv;
+}
+
+export function buildMinimalEncryptEnv(baseEnv = process.env) {
+  const childEnv = {
+    PATH: baseEnv.PATH || baseEnv.Path || '',
+    SystemRoot: baseEnv.SystemRoot || 'C:\\Windows',
+    TEMP: baseEnv.TEMP || os.tmpdir(),
+    TMP: baseEnv.TMP || os.tmpdir(),
+  };
+  if (baseEnv.BACKUP_ENCRYPTION_KEY) {
+    childEnv.BACKUP_ENCRYPTION_KEY = baseEnv.BACKUP_ENCRYPTION_KEY;
+  }
+  return childEnv;
+}
+
 function runLiveProdBackup(backupRoot, minFreeGb) {
   const runId = new Date().toISOString().replace(/[-:.]/g, '').slice(0, 15) + 'Z';
   const dbUrl = process.env.SUPABASE_DB_URL || '';
@@ -412,7 +450,10 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
     try {
       const partialDump = path.join(tempDir, `prod_${PROD_REF}_${runId}.dump.partial`);
       const verifiedDump = path.join(tempDir, `prod_${PROD_REF}_${runId}.dump`);
-      execFileSync(pgDump, ['--format=custom', '--no-owner', '--no-privileges', `--file=${partialDump}`, dbUrl], {
+      // Pass DB credentials via isolated child env ONLY (never on CLI argv)
+      const pgEnv = buildPgEnvFromUrl(dbUrl, process.env);
+      execFileSync(pgDump, ['--format=custom', '--no-owner', '--no-privileges', `--file=${partialDump}`], {
+        env: pgEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       if (!fs.existsSync(partialDump) || fs.statSync(partialDump).size <= 0) {
@@ -424,7 +465,11 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
       const finalEnc = path.join(backupRoot, 'database', `prod_${PROD_REF}_${runId}.dump.enc`);
       const encArgs = [ENCRYPT_SCRIPT, 'encrypt', '--input', verifiedDump, '--output', finalEnc, '--key-id', 'prod-local-v1'];
       if (process.env.BACKUP_ENCRYPTION_KEY_FILE) encArgs.push('--key-file', process.env.BACKUP_ENCRYPTION_KEY_FILE);
-      const encRun = spawnSync('node', encArgs, { encoding: 'utf8' });
+      // Least-privilege env: NEVER pass SUPABASE_DB_URL / SUPABASE_SERVICE_ROLE_KEY to encrypt-backup.mjs
+      const encRun = spawnSync('node', encArgs, {
+        env: buildMinimalEncryptEnv(process.env),
+        encoding: 'utf8',
+      });
       if (encRun.status !== 0) {
         throw new Error(`DB_ENCRYPT_FAILED: ${redactText(encRun.stderr, secrets)}`);
       }
