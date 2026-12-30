@@ -1,0 +1,211 @@
+name: ABF V5 Daily Full Production DR Backup (Laptop-Independent)
+
+on:
+  workflow_dispatch:
+  # NOTE: GitHub Actions schedule triggers ONLY on the default branch ('main').
+  # Uncomment ONLY after merging to 'main' AND provisioning the protected 'dr-backup' environment secrets:
+  # schedule:
+  #   - cron: '0 21 * * *' # 02:30 IST daily (best-effort GitHub Actions cron)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dr-prod-backup
+  cancel-in-progress: false
+
+jobs:
+  daily-full-backup:
+    name: Encrypted Full DB + 10-Bucket Storage Backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dr-backup
+
+    env:
+      PROD_REF: ehqpudikkkedgmsvycks
+      STAGING_REF: vlpschmvotaunsxcunnn
+      QUARANTINED_REF: dmtetjahbxedugszztla
+      SUPABASE_URL: https://ehqpudikkkedgmsvycks.supabase.co
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install PostgreSQL 17 client tools (PGDG — fail closed if < 17)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          PG_VER="$(pg_dump --version | grep -oE '[0-9]+' | head -n1)"
+          echo "Installed pg_dump major version: ${PG_VER}"
+          [[ "${PG_VER}" -ge 17 ]] || { echo "ERROR: pg_dump major version ${PG_VER} < 17"; exit 1; }
+          pg_restore --version
+
+      - name: Verify required secrets and strict Production allowlist
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          DR_STORAGE_EXPORTER_EMAIL: ${{ secrets.DR_STORAGE_EXPORTER_EMAIL }}
+          DR_STORAGE_EXPORTER_PASSWORD: ${{ secrets.DR_STORAGE_EXPORTER_PASSWORD }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          set +x 2>/dev/null || true
+          [[ -n "${SUPABASE_DB_URL}" ]] || { echo "ERROR: MISSING_SUPABASE_DB_URL"; exit 1; }
+          [[ -n "${SUPABASE_ANON_KEY}" ]] || { echo "ERROR: MISSING_SUPABASE_ANON_KEY"; exit 1; }
+          [[ -n "${DR_STORAGE_EXPORTER_EMAIL}" ]] || { echo "ERROR: MISSING_DR_STORAGE_EXPORTER_EMAIL"; exit 1; }
+          [[ -n "${DR_STORAGE_EXPORTER_PASSWORD}" ]] || { echo "ERROR: MISSING_DR_STORAGE_EXPORTER_PASSWORD"; exit 1; }
+          [[ -n "${BACKUP_ENCRYPTION_KEY}" ]] || { echo "ERROR: MISSING_BACKUP_ENCRYPTION_KEY"; exit 1; }
+          [[ "${SUPABASE_DB_URL}" != *"${QUARANTINED_REF}"* ]] || { echo "ERROR: QUARANTINED_REF_BLOCKED"; exit 1; }
+          [[ "${SUPABASE_DB_URL}" != *"${STAGING_REF}"* ]] || { echo "ERROR: STAGING_REF_BLOCKED"; exit 1; }
+          [[ "${SUPABASE_DB_URL}" == *"${PROD_REF}"* ]] || { echo "ERROR: PROD_REF_MISMATCH"; exit 1; }
+          echo "OK: project allowlist and secret presence verified (values redacted)"
+
+      - name: Run encrypted full DB + 10-bucket Storage backup (bounded retry, no eval)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          DR_STORAGE_EXPORTER_EMAIL: ${{ secrets.DR_STORAGE_EXPORTER_EMAIL }}
+          DR_STORAGE_EXPORTER_PASSWORD: ${{ secrets.DR_STORAGE_EXPORTER_PASSWORD }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          set +x 2>/dev/null || true
+
+          RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
+          WORK_DIR="$(mktemp -d)"
+          OUT_DIR="${RUNNER_TEMP}/abf-dr-encrypted-${RUN_ID}"
+          mkdir -p "${OUT_DIR}/database" "${OUT_DIR}/storage" "${OUT_DIR}/manifests"
+          trap 'rm -rf "${WORK_DIR}"; unset DR_STORAGE_EXPORTER_JWT 2>/dev/null || true' EXIT INT TERM
+
+          # Mint short-lived dr_storage_exporter JWT in memory (zero service_role, zero static JWT)
+          export DR_STORAGE_EXPORTER_JWT
+          DR_STORAGE_EXPORTER_JWT="$(node -e "
+            const url = process.env.SUPABASE_URL + '/auth/v1/token?grant_type=password';
+            fetch(url, {
+              method: 'POST',
+              headers: { apikey: process.env.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                email: process.env.DR_STORAGE_EXPORTER_EMAIL,
+                password: process.env.DR_STORAGE_EXPORTER_PASSWORD
+              })
+            }).then(async r => {
+              if (!r.ok) { console.error('JWT_HTTP_' + r.status); process.exit(1); }
+              const d = await r.json();
+              if (!d.access_token) process.exit(1);
+              process.stdout.write(d.access_token);
+            }).catch(() => process.exit(1));
+          ")"
+          echo "::add-mask::${DR_STORAGE_EXPORTER_JWT}"
+
+          # Full PostgreSQL dump via Node (no eval, zero password on CLI argv, IPv4 Session Pooler timeouts=0, 3x retry)
+          RAW_DUMP="${WORK_DIR}/prod_${PROD_REF}_${RUN_ID}.dump"
+          export RAW_DUMP
+          node -e "
+            const fs = require('node:fs');
+            const cp = require('node:child_process');
+            const u = new URL(process.env.SUPABASE_DB_URL);
+            const pgEnv = {
+              PATH: process.env.PATH || '',
+              PGHOST: u.hostname,
+              PGPORT: u.port || '5432',
+              PGUSER: decodeURIComponent(u.username),
+              PGPASSWORD: decodeURIComponent(u.password),
+              PGDATABASE: decodeURIComponent((u.pathname || '/postgres').slice(1)) || 'postgres',
+              PGSSLMODE: u.searchParams.get('sslmode') || 'require',
+              PGCONNECT_TIMEOUT: '30',
+              PGOPTIONS: '-c statement_timeout=0 -c idle_in_transaction_session_timeout=0'
+            };
+            const partial = process.env.RAW_DUMP + '.partial';
+            let ok = false;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              console.log('pg_dump attempt ' + attempt + '/3...');
+              const r = cp.spawnSync('pg_dump', ['--format=custom', '--no-owner', '--no-privileges', '--file=' + partial], {
+                env: pgEnv,
+                stdio: ['ignore', 'ignore', 'pipe'],
+                encoding: 'utf8'
+              });
+              if (r.status === 0 && fs.existsSync(partial) && fs.statSync(partial).size > 0) {
+                const toc = cp.spawnSync('pg_restore', ['--list', partial], { encoding: 'utf8' });
+                const count = (toc.stdout || '').split(/\r?\n/).filter(l => l && !l.startsWith(';')).length;
+                if (toc.status === 0 && count > 0) {
+                  fs.renameSync(partial, process.env.RAW_DUMP);
+                  console.log('OK: pg_dump verified (' + count + ' TOC entries)');
+                  ok = true;
+                  break;
+                }
+              }
+              fs.rmSync(partial, { force: true });
+              if (attempt < 3) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 10000);
+            }
+            if (!ok) { console.error('ERROR: PG_DUMP_FAILED_AFTER_RETRIES'); process.exit(1); }
+          "
+
+          # Encrypt DB dump (minimal env — DB/Storage secrets not passed to encrypt script)
+          ENC_DB="${OUT_DIR}/database/prod_${PROD_REF}_${RUN_ID}.dump.enc"
+          env -i PATH="${PATH}" BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY}" \
+            node deployment/encrypt-backup.mjs encrypt --input "${RAW_DUMP}" --output "${ENC_DB}" --key-id "linux-dr-v1"
+          rm -f "${RAW_DUMP}"
+
+          # Export + archive + encrypt all 10 approved private Storage buckets (minimal env-i isolation)
+          BUCKETS=(
+            vault-files
+            candidate-documents
+            appointment-letters
+            grievance-attachments
+            job-postings
+            soil-reports
+            health-cards
+            workforce-identity
+            certificates
+            candidate-docs
+          )
+          FAILED_BUCKETS=0
+          for BUCKET in "${BUCKETS[@]}"; do
+            B_DIR="${WORK_DIR}/storage/${BUCKET}"
+            B_TAR="${WORK_DIR}/prod_${PROD_REF}_${RUN_ID}_${BUCKET}.tar.gz"
+            B_ENC="${OUT_DIR}/storage/prod_${PROD_REF}_${RUN_ID}_${BUCKET}.tar.gz.enc"
+            mkdir -p "${B_DIR}"
+            if ! env -i PATH="${PATH}" \
+              SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY}" \
+              DR_STORAGE_EXPORTER_JWT="${DR_STORAGE_EXPORTER_JWT}" \
+              node deployment/backup-supabase-storage.mjs \
+              --mode remote \
+              --project-ref "${PROD_REF}" \
+              --bucket "${BUCKET}" \
+              --out-dir "${B_DIR}"; then
+              echo "ERROR: STORAGE_EXPORT_FAILED:${BUCKET}"
+              FAILED_BUCKETS=$((FAILED_BUCKETS + 1))
+              continue
+            fi
+            tar -czf "${B_TAR}" -C "${B_DIR}" .
+            env -i PATH="${PATH}" BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY}" \
+              node deployment/encrypt-backup.mjs encrypt --input "${B_TAR}" --output "${B_ENC}" --key-id "linux-dr-v1"
+            rm -rf "${B_DIR}" "${B_TAR}"
+          done
+          unset DR_STORAGE_EXPORTER_JWT
+          [[ "${FAILED_BUCKETS}" -eq 0 ]] || { echo "ERROR: ${FAILED_BUCKETS} bucket(s) failed"; exit 1; }
+
+          # Consolidated SHA-256 manifest + self-check verification before upload
+          (cd "${OUT_DIR}" && find database storage -type f -name '*.enc' | sort | xargs sha256sum > "manifests/run_${RUN_ID}.sha256" && sha256sum -c "manifests/run_${RUN_ID}.sha256")
+          echo "OUT_DIR=${OUT_DIR}" >> "${GITHUB_ENV}"
+          echo "RUN_ID=${RUN_ID}" >> "${GITHUB_ENV}"
+          echo "OK: encrypted DB + 10/10 Storage buckets verified and ready for artifact upload"
+
+      - name: Upload encrypted backup artifact (30-day retention, INR 0)
+        uses: actions/upload-artifact@v4
+        with:
+          name: abf-v5-prod-dr-encrypted-${{ env.RUN_ID }}
+          path: ${{ env.OUT_DIR }}
+          retention-days: 30
+          if-no-files-found: error

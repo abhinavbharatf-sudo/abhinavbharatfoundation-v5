@@ -1,6 +1,23 @@
-# Rollback Policy (DRAFT)
+# Rollback Policy (ABF V5)
 
-- **Triggers:** Any post-deploy `verify-live.sh` failure (non-`200` on required SPA routes, non-`404` on `/assets/does-not-exist.js`), missing JS/CSS assets, blank page, or checksum mismatch.
-- **Execution:** Run `rollback.sh <verified-backup.tar.gz> <docroot>` with `DRY_RUN=false` ONLY for the affected domain.
-- **Preservation:** Always exclude `cgi-bin/` and `.well-known/`; verify `.htaccess` (including Careers MultiPHP block) matches the backup.
-- **Post-Rollback Verification:** Re-run `verify-live.sh` against the restored domain and preserve the failed deployment archive for forensic inspection.
+- **Triggers:** Any post-deploy `verify-live.sh` failure (non-`200` on required SPA routes, non-`404` on `/assets/does-not-exist.js`), missing JS/CSS assets, blank page, `RELEASE_SHA.txt` mismatch, or checksum mismatch.
+- **CLI Usage (`deployment/rollback.sh`, 3 mandatory arguments):**
+  - Dry-run (default): `bash deployment/rollback.sh <main|careers> <backup.tar.gz> <docroot>`
+  - Live rollback: `DRY_RUN=false CONFIRM_PROD_MUTATION=YES_I_APPROVE bash deployment/rollback.sh <main|careers> <backup.tar.gz> <docroot>`
+  - Optional env var: `SKIP_LIVE_VERIFY=false` (default runs `verify-live.sh` automatically after rollback).
+- **GitHub Actions Rollback (Manual Only):**
+  - Main Website: `.github/workflows/main-rollback.yml` (`confirm_rollback`: `ROLLBACK-MAIN-LIVE`, Environment `production-main`, concurrency `prod-main`, archive filename regex `^main-backup-[A-Za-z0-9._-]+\.tar\.gz$`).
+  - Careers Portal: `.github/workflows/careers-rollback.yml` (`confirm_rollback`: `ROLLBACK-CAREERS-LIVE`, Environment `production-careers`, concurrency `prod-careers`, archive filename regex `^careers-backup-[A-Za-z0-9._-]+\.tar\.gz$`).
+- **Mandatory Integrity, Safety & Exclusions:**
+  - `SITE_KEY` must exactly match `DOCROOT` (`/home/abhinavb/public_html` for `main`; `/home/abhinavb/careers.abfindiagov.org` for `careers`).
+  - Rejects `..` path traversal, symlink backup archives, and symlink docroots.
+  - `.sha256` verification is **mandatory** when `DRY_RUN=false` (warn-only in dry-run if absent).
+  - Archive must contain `index.html` and pass `tar -tzf`.
+  - Uses `rsync -a --delete` while preserving `.htaccess`, `cgi-bin/`, `.well-known/`, `php.ini`, `.user.ini`, `.env*`, and `*.map`.
+- **Forensic Preservation Requirement:** `rollback.sh` does **not** automatically archive the failed docroot before overwriting it. When investigating a failure or suspected compromise, snapshot the current docroot and logs **before** running `rollback.sh`.
+- **Post-Rollback Verification:** Re-runs `verify-live.sh` against the restored domain only and exits with code **`2`** (`EMERGENCY`) if verification fails:
+  - `main`: HTTP `200` on `/`, `/careers`, `/district-partner`, `/contact`; HTTP `404` on `/assets/does-not-exist.js`.
+  - `careers`: HTTP `200` on `/`, `/home`, `/careers`, `/login`, `/district-partner`; HTTP `404` on `/assets/does-not-exist.js`.
+  - `verify-live.sh` does **not** check `RELEASE_SHA.txt`; verify `https://<domain>/RELEASE_SHA.txt` separately (live deploy workflows check it automatically).
+- **Auto-Rollback Policy:** Live workflows do **not** blindly auto-rollback unless an explicit verified previous known-good archive is configured and owner-approved.
+- **Readiness Note:** Production rollback workflows are implemented and isolated per domain, but real Production rollback readiness against verified offsite-replicated archives remains **UNVERIFIED** pending owner-approved backup verification and drill sign-off.
