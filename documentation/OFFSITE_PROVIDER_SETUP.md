@@ -55,9 +55,9 @@ node deployment/replicate-backup-offsite.mjs \
   --provider s3-compatible \
   --dry-run
 
-# Live replication (preflight HEAD -> PUT archive + .sha256 + optional .manifest.json + .offsite-receipt.json -> post-upload HEAD verification)
+# Live replication (preflight HEAD -> PUT archive[.enc] + .sha256 + optional .manifest.json + optional .meta.json + .offsite-receipt.json -> post-upload HEAD verification)
 node deployment/replicate-backup-offsite.mjs \
-  --archive /path/to/backup.tar.gz \
+  --archive /path/to/backup.tar.gz.enc \
   --provider s3-compatible
 ```
 
@@ -69,7 +69,7 @@ node deployment/replicate-backup-offsite.mjs \
 - [ ] **Encryption at rest:** Verify server-side encryption (AES-256 / SSE) is enabled (default on R2/B2/S3/GCS).
 - [ ] **Encryption in transit:** Enforce HTTPS/TLS 1.2+ only (the script independently refuses plaintext `http://` endpoints).
 - [ ] **Bucket-scoped credentials:** Restrict the API token / Application Key / IAM user strictly to the single backup bucket (and optional prefix).
-- [ ] **Minimal actions only:** Grant only `PutObject` and `GetObject`/`HeadObject` on backup objects. **Do NOT grant `DeleteObject` or account-wide admin permissions** to the replication key.
+- [ ] **Minimal actions only:** Grant only `PutObject` and `GetObject`/`HeadObject` on backup objects. **Do NOT grant `DeleteObject` or account-wide admin permissions** to the replication key. *(Note: Cloudflare R2's built-in "Object Read & Write" template permits delete by default; pair with Bucket Lock / Lifecycle Retention rules to protect stored archives.)*
 - [ ] **Separate failure domain:** Store backups in a separate provider/account from HostingRaja and Supabase so a single compromised credential cannot destroy both live data and backups.
 - [ ] **Immutability / Retention (recommended):** Enable Bucket Versioning or Object Lock / Lifecycle Retention rules so backups cannot be silently overwritten or prematurely deleted.
 - [ ] **Credential rotation:** Rotate `OFFSITE_ACCESS_KEY_ID` / `OFFSITE_SECRET_ACCESS_KEY` periodically and immediately after any suspected exposure.
@@ -83,6 +83,6 @@ node deployment/replicate-backup-offsite.mjs \
 2. Enforces `https://` endpoint and rejects embedded URL credentials or query strings.
 3. Uses AWS Signature Version 4 (`SigV4`) with exact payload SHA-256 (`x-amz-content-sha256`).
 4. Runs preflight `HEAD` checks on every target key and **refuses to overwrite** any existing artifact.
-5. Uploads archive + `.sha256` + optional `.manifest.json` + `.offsite-receipt.json`.
+5. Uploads archive (`.tar.gz`, `.dump`, `.tar.gz.enc`, or `.dump.enc`) + `.sha256` + optional `.manifest.json` + optional `.meta.json` + `.offsite-receipt.json`.
 6. Runs post-upload `HEAD` verification checking HTTP `200` and exact `Content-Length` match.
-7. Fails closed (non-zero exit code) on missing env vars, invalid URLs, checksum mismatch, overwrite conflict, or HTTP error.
+7. Fails closed (non-zero exit code) on missing env vars, invalid URLs, checksum mismatch, overwrite conflict, or HTTP error. *(Note: Multi-artifact S3 `PUT` is not transactional; if a later sidecar `PUT` fails, earlier uploaded objects remain in the bucket and must be reviewed/cleaned manually before retrying.)*
