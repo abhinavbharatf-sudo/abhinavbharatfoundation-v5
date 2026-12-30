@@ -393,6 +393,8 @@ export function buildPgEnvFromUrl(dbUrl, baseEnv = process.env) {
     PGPASSWORD: decodeURIComponent(parsed.password || ''),
     PGDATABASE: decodeURIComponent((parsed.pathname || '/postgres').replace(/^\//, '')) || 'postgres',
     PGSSLMODE: parsed.searchParams.get('sslmode') || 'require',
+    PGCONNECT_TIMEOUT: '30',
+    PGOPTIONS: '-c statement_timeout=0 -c idle_in_transaction_session_timeout=0',
   };
   return childEnv;
 }
@@ -488,37 +490,45 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
     try {
       const partialDump = path.join(tempDir, `prod_${PROD_REF}_${runId}.dump.partial`);
       const verifiedDump = path.join(tempDir, `prod_${PROD_REF}_${runId}.dump`);
-      // Pass DB credentials via isolated child env ONLY (never on CLI argv)
-      const pgEnv = buildPgEnvFromUrl(dbUrl, process.env);
-      execFileSync(pgDump, ['--format=custom', '--no-owner', '--no-privileges', `--file=${partialDump}`], {
-        env: pgEnv,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      if (!fs.existsSync(partialDump) || fs.statSync(partialDump).size <= 0) {
-        throw new Error('PG_DUMP_EMPTY');
-      }
-      execFileSync(pgRestore, ['--list', partialDump], { stdio: ['ignore', 'pipe', 'pipe'] });
-      fs.renameSync(partialDump, verifiedDump);
+      try {
+        // Pass DB credentials via isolated child env ONLY (never on CLI argv)
+        const pgEnv = buildPgEnvFromUrl(dbUrl, process.env);
+        execFileSync(pgDump, ['--format=custom', '--no-owner', '--no-privileges', `--file=${partialDump}`], {
+          env: pgEnv,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        if (!fs.existsSync(partialDump) || fs.statSync(partialDump).size <= 0) {
+          throw new Error('PG_DUMP_EMPTY');
+        }
+        execFileSync(pgRestore, ['--list', partialDump], { stdio: ['ignore', 'pipe', 'pipe'] });
+        fs.renameSync(partialDump, verifiedDump);
 
-      const finalEnc = path.join(backupRoot, 'database', `prod_${PROD_REF}_${runId}.dump.enc`);
-      const encArgs = [ENCRYPT_SCRIPT, 'encrypt', '--input', verifiedDump, '--output', finalEnc, '--key-id', 'prod-local-v1'];
-      if (process.env.BACKUP_ENCRYPTION_KEY_FILE) encArgs.push('--key-file', process.env.BACKUP_ENCRYPTION_KEY_FILE);
-      // Least-privilege env: NEVER pass SUPABASE_DB_URL / SUPABASE_SERVICE_ROLE_KEY to encrypt-backup.mjs
-      const encRun = spawnSync('node', encArgs, {
-        env: buildMinimalEncryptEnv(encryptBaseEnv),
-        encoding: 'utf8',
-      });
-      if (encRun.status !== 0) {
-        throw new Error(`DB_ENCRYPT_FAILED: ${redactText(encRun.stderr, secrets)}`);
+        const finalEnc = path.join(backupRoot, 'database', `prod_${PROD_REF}_${runId}.dump.enc`);
+        const encArgs = [ENCRYPT_SCRIPT, 'encrypt', '--input', verifiedDump, '--output', finalEnc, '--key-id', 'prod-local-v1'];
+        if (process.env.BACKUP_ENCRYPTION_KEY_FILE) encArgs.push('--key-file', process.env.BACKUP_ENCRYPTION_KEY_FILE);
+        // Least-privilege env: NEVER pass SUPABASE_DB_URL / SUPABASE_SERVICE_ROLE_KEY to encrypt-backup.mjs
+        const encRun = spawnSync('node', encArgs, {
+          env: buildMinimalEncryptEnv(encryptBaseEnv),
+          encoding: 'utf8',
+        });
+        if (encRun.status !== 0) {
+          throw new Error(`DB_ENCRYPT_FAILED: ${redactText(encRun.stderr, secrets)}`);
+        }
+        dbOk = true;
+        report.steps.database_backup = {
+          status: 'LIVE_PRODUCTION_VERIFIED',
+          encrypted_file: path.basename(finalEnc),
+          sha256: sha256File(finalEnc),
+        };
+      } catch (dbErr) {
+        report.steps.database_backup = {
+          status: 'FAILED',
+          error: redactText(dbErr.message, secrets),
+        };
       }
-      dbOk = true;
-      report.steps.database_backup = {
-        status: 'LIVE_PRODUCTION_VERIFIED',
-        encrypted_file: path.basename(finalEnc),
-        sha256: sha256File(finalEnc),
-      };
 
       // Orchestrate all 10 canonical private Storage buckets via scoped dr_storage_exporter JWT (NO service_role)
+      // Archive & AES-256-GCM encrypt each bucket permanently into <backupRoot>/storage/
       for (const bucket of CANONICAL_PROD_BUCKETS) {
         const bOut = path.join(tempDir, 'storage', bucket);
         fs.mkdirSync(bOut, { recursive: true });
@@ -540,9 +550,42 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
         );
         if (stRun.status !== 0) {
           bucketResults.push({ bucket, status: 'FAILED', exit_code: stRun.status });
-        } else {
-          bucketResults.push({ bucket, status: 'OK', exit_code: 0 });
+          continue;
         }
+        const manifestFile = path.join(bOut, `storage-${bucket}-manifest.json`);
+        let objectCount = 0;
+        if (fs.existsSync(manifestFile)) {
+          try {
+            objectCount = Number(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).object_count || 0);
+          } catch {
+            objectCount = 0;
+          }
+        }
+        const tarPath = path.join(tempDir, `prod_${PROD_REF}_${runId}_${bucket}.tar.gz`);
+        const tarRun = spawnSync('tar', ['-czf', tarPath, '-C', bOut, '.'], { encoding: 'utf8' });
+        if (tarRun.status !== 0 || !fs.existsSync(tarPath) || fs.statSync(tarPath).size <= 0) {
+          bucketResults.push({ bucket, status: 'FAILED', exit_code: tarRun.status || 1, reason: 'TAR_FAILED' });
+          continue;
+        }
+        const finalBucketEnc = path.join(backupRoot, 'storage', `prod_${PROD_REF}_${runId}_${bucket}.tar.gz.enc`);
+        const bEncArgs = [ENCRYPT_SCRIPT, 'encrypt', '--input', tarPath, '--output', finalBucketEnc, '--key-id', 'prod-local-v1'];
+        if (process.env.BACKUP_ENCRYPTION_KEY_FILE) bEncArgs.push('--key-file', process.env.BACKUP_ENCRYPTION_KEY_FILE);
+        const bEncRun = spawnSync('node', bEncArgs, {
+          env: buildMinimalEncryptEnv(encryptBaseEnv),
+          encoding: 'utf8',
+        });
+        if (bEncRun.status !== 0) {
+          bucketResults.push({ bucket, status: 'FAILED', exit_code: bEncRun.status || 1, reason: 'ENCRYPT_FAILED' });
+          continue;
+        }
+        bucketResults.push({
+          bucket,
+          status: 'OK',
+          exit_code: 0,
+          object_count: objectCount,
+          encrypted_file: path.basename(finalBucketEnc),
+          sha256: sha256File(finalBucketEnc),
+        });
       }
       report.steps.storage_backup = {
         auth_mode: 'dr_storage_exporter',
