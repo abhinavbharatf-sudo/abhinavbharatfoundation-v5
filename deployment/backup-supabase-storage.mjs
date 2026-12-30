@@ -203,12 +203,39 @@ function resolveRemoteTarget(args) {
     throw new Error('--api-base requires a URL value');
   }
 
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!serviceRoleKey || !serviceRoleKey.trim()) {
-    throw new Error('SUPABASE_SERVICE_ROLE_KEY env var required for remote Supabase Storage backup (use --source-dir for isolated local tests)');
-  }
+  const exporterJwt = (process.env.DR_STORAGE_EXPORTER_JWT || '').trim();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
-  return { ref, apiOrigin, serviceRoleKey: serviceRoleKey.trim() };
+  if (exporterJwt && serviceRoleKey) {
+    throw new Error('Refusing mixed DR_STORAGE_EXPORTER_JWT and SUPABASE_SERVICE_ROLE_KEY credentials');
+  }
+  if (exporterJwt) {
+    if (!anonKey) {
+      throw new Error('SUPABASE_ANON_KEY (or SUPABASE_PUBLISHABLE_KEY) required alongside DR_STORAGE_EXPORTER_JWT');
+    }
+    const parts = exporterJwt.split('.');
+    if (parts.length !== 3) {
+      throw new Error('DR_STORAGE_EXPORTER_JWT format invalid');
+    }
+    let payload;
+    try {
+      payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    } catch {
+      throw new Error('DR_STORAGE_EXPORTER_JWT payload decode failed');
+    }
+    if (payload?.role !== 'authenticated' || payload?.app_metadata?.dr_storage_exporter !== true) {
+      throw new Error('DR_STORAGE_EXPORTER_JWT missing required authenticated role or app_metadata.dr_storage_exporter=true claim');
+    }
+    if (typeof payload.exp === 'number' && payload.exp <= Math.floor(Date.now() / 1000)) {
+      throw new Error('DR_STORAGE_EXPORTER_JWT is expired');
+    }
+    return { ref, apiOrigin, apiKey: anonKey, bearerToken: exporterJwt, authMode: 'dr_storage_exporter' };
+  }
+  if (!serviceRoleKey) {
+    throw new Error('DR_STORAGE_EXPORTER_JWT (+ SUPABASE_ANON_KEY) or SUPABASE_SERVICE_ROLE_KEY required for remote Supabase Storage backup');
+  }
+  return { ref, apiOrigin, apiKey: serviceRoleKey, bearerToken: serviceRoleKey, authMode: 'service_role_legacy' };
 }
 
 function parsePositiveInt(val, fallback, max, name) {
@@ -273,10 +300,10 @@ function httpRequestOnce({ urlStr, method, headers, body, timeoutMs }) {
   });
 }
 
-async function requestJsonWithRetry({ urlStr, method, serviceRoleKey, jsonBody, maxRetries, timeoutMs }) {
+async function requestJsonWithRetry({ urlStr, method, apiKey, bearerToken, jsonBody, maxRetries, timeoutMs }) {
   const headers = {
-    apikey: serviceRoleKey,
-    Authorization: `Bearer ${serviceRoleKey}`,
+    apikey: apiKey,
+    Authorization: `Bearer ${bearerToken}`,
     Accept: 'application/json',
   };
   let body;
@@ -315,13 +342,13 @@ async function requestJsonWithRetry({ urlStr, method, serviceRoleKey, jsonBody, 
   throw lastErr || new Error('Storage API request failed');
 }
 
-function downloadStreamOnce({ urlStr, serviceRoleKey, destPartial, timeoutMs }) {
+function downloadStreamOnce({ urlStr, apiKey, bearerToken, destPartial, timeoutMs }) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(urlStr);
     const transport = parsed.protocol === 'https:' ? https : http;
     const headers = {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
+      apikey: apiKey,
+      Authorization: `Bearer ${bearerToken}`,
     };
     const req = transport.request(
       parsed,
@@ -384,12 +411,12 @@ function downloadStreamOnce({ urlStr, serviceRoleKey, destPartial, timeoutMs }) 
   });
 }
 
-async function downloadObjectAtomic({ urlStr, serviceRoleKey, dest, expectedSize, maxRetries, timeoutMs }) {
+async function downloadObjectAtomic({ urlStr, apiKey, bearerToken, dest, expectedSize, maxRetries, timeoutMs }) {
   const destPartial = `${dest}.partial`;
   let lastErr;
   for (let attempt = 0; attempt < maxRetries; attempt += 1) {
     try {
-      const result = await downloadStreamOnce({ urlStr, serviceRoleKey, destPartial, timeoutMs });
+      const result = await downloadStreamOnce({ urlStr, apiKey, bearerToken, destPartial, timeoutMs });
       if (result.declaredLength !== null && result.sizeBytes !== result.declaredLength) {
         throw new Error(`Downloaded size (${result.sizeBytes}) does not match Content-Length (${result.declaredLength})`);
       }
@@ -424,12 +451,13 @@ function sanitizeMetadata(meta) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-async function listRemoteBuckets({ apiOrigin, serviceRoleKey, maxRetries, timeoutMs }) {
+async function listRemoteBuckets({ apiOrigin, apiKey, bearerToken, maxRetries, timeoutMs }) {
   const urlStr = `${apiOrigin}/storage/v1/bucket`;
   const data = await requestJsonWithRetry({
     urlStr,
     method: 'GET',
-    serviceRoleKey,
+    apiKey,
+    bearerToken,
     maxRetries,
     timeoutMs,
   });
@@ -447,7 +475,7 @@ async function listRemoteBuckets({ apiOrigin, serviceRoleKey, maxRetries, timeou
   return [...new Set(names)].sort((a, b) => a.localeCompare(b));
 }
 
-async function listAllObjectsInBucket({ apiOrigin, serviceRoleKey, bucket, pageSize, maxRetries, timeoutMs }) {
+async function listAllObjectsInBucket({ apiOrigin, apiKey, bearerToken, bucket, pageSize, maxRetries, timeoutMs }) {
   const queue = [''];
   const visitedPrefixes = new Set(['']);
   const objects = [];
@@ -461,7 +489,8 @@ async function listAllObjectsInBucket({ apiOrigin, serviceRoleKey, bucket, pageS
       const page = await requestJsonWithRetry({
         urlStr: listUrl,
         method: 'POST',
-        serviceRoleKey,
+        apiKey,
+        bearerToken,
         jsonBody: {
           prefix,
           limit: pageSize,
@@ -525,7 +554,8 @@ async function backupBucketFromRemote({ target, bucket, outDir, pageSize, maxRet
 
   const listed = await listAllObjectsInBucket({
     apiOrigin: target.apiOrigin,
-    serviceRoleKey: target.serviceRoleKey,
+    apiKey: target.apiKey,
+    bearerToken: target.bearerToken,
     bucket,
     pageSize,
     maxRetries,
@@ -543,7 +573,8 @@ async function backupBucketFromRemote({ target, bucket, outDir, pageSize, maxRet
     try {
       const dl = await downloadObjectAtomic({
         urlStr: objectUrl,
-        serviceRoleKey: target.serviceRoleKey,
+        apiKey: target.apiKey,
+        bearerToken: target.bearerToken,
         dest,
         expectedSize,
         maxRetries,
@@ -681,7 +712,8 @@ async function main() {
     ? [args.bucket]
     : await listRemoteBuckets({
         apiOrigin: target.apiOrigin,
-        serviceRoleKey: target.serviceRoleKey,
+        apiKey: target.apiKey,
+        bearerToken: target.bearerToken,
         maxRetries,
         timeoutMs,
       });

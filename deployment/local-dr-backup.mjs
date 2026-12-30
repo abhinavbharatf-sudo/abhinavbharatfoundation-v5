@@ -414,9 +414,10 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
   const runId = new Date().toISOString().replace(/[-:.]/g, '').slice(0, 15) + 'Z';
   const dbUrl = process.env.SUPABASE_DB_URL || '';
   const supabaseUrl = process.env.SUPABASE_URL || '';
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const exporterJwt = (process.env.DR_STORAGE_EXPORTER_JWT || '').trim();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
   const projectRef = process.env.SUPABASE_PROJECT_REF || PROD_REF;
-  const secrets = [dbUrl, serviceKey, process.env.BACKUP_ENCRYPTION_KEY].filter(Boolean);
+  const secrets = [dbUrl, exporterJwt, anonKey, process.env.BACKUP_ENCRYPTION_KEY].filter(Boolean);
 
   const report = {
     schema_version: '1.0',
@@ -462,7 +463,8 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
 
     if (!dbUrl) report.blockers.push('MISSING_SUPABASE_DB_URL');
     if (!supabaseUrl) report.blockers.push('MISSING_SUPABASE_URL');
-    if (!serviceKey) report.blockers.push('MISSING_SUPABASE_SERVICE_ROLE_KEY');
+    if (!exporterJwt) report.blockers.push('MISSING_DR_STORAGE_EXPORTER_JWT');
+    if (!anonKey) report.blockers.push('MISSING_SUPABASE_ANON_KEY');
     if (!pgDump || !pgRestore) report.blockers.push('MISSING_PG_CLIENT_BINARIES');
 
     if (report.blockers.length > 0) {
@@ -516,7 +518,7 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
         sha256: sha256File(finalEnc),
       };
 
-      // Orchestrate all 10 canonical private Storage buckets (service_role is NOT read-only; flagged honestly)
+      // Orchestrate all 10 canonical private Storage buckets via scoped dr_storage_exporter JWT (NO service_role)
       for (const bucket of CANONICAL_PROD_BUCKETS) {
         const bOut = path.join(tempDir, 'storage', bucket);
         fs.mkdirSync(bOut, { recursive: true });
@@ -530,7 +532,8 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
               TEMP: process.env.TEMP || os.tmpdir(),
               TMP: process.env.TMP || os.tmpdir(),
               SUPABASE_URL: supabaseUrl,
-              SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+              SUPABASE_ANON_KEY: anonKey,
+              DR_STORAGE_EXPORTER_JWT: exporterJwt,
             },
             encoding: 'utf8',
           }
@@ -542,7 +545,8 @@ function runLiveProdBackup(backupRoot, minFreeGb) {
         }
       }
       report.steps.storage_backup = {
-        note: 'service_role bypasses RLS and is NOT read-only',
+        auth_mode: 'dr_storage_exporter',
+        note: 'SELECT-only RLS-scoped JWT across the 10 approved buckets (no service_role)',
         buckets: bucketResults,
       };
     } finally {
