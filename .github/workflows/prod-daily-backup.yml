@@ -2,10 +2,10 @@ name: ABF V5 Daily Full Production DR Backup (Laptop-Independent)
 
 on:
   workflow_dispatch:
-  # NOTE: GitHub Actions schedule triggers ONLY on the default branch ('main').
-  # Uncomment ONLY after merging to 'main' AND provisioning the protected 'dr-backup' environment secrets:
-  # schedule:
-  #   - cron: '0 21 * * *' # 02:30 IST daily (best-effort GitHub Actions cron)
+  # GitHub Actions schedule triggers ONLY on the default branch ('main').
+  # Enabled after manual workflow_dispatch Run #2 succeeded on main @ 55f698c (4m 58s, 1 artifact).
+  schedule:
+    - cron: '0 21 * * *' # 02:30 IST daily (best-effort GitHub Actions cron)
 
 permissions:
   contents: read
