@@ -587,7 +587,8 @@ async function checkCurrentProjectState() {
   return allPass;
 }
 
-export async function governanceCheck() {
+export async function governanceCheck(options = {}) {
+  const returnResult = Boolean(options.returnResult);
   console.log('═══════════════════════════════════════════════════════════');
   console.log('  ABF V5 GOVERNANCE ENFORCEMENT - AUTOMATED CHECKS');
   console.log('  Cost: ₹0 | Zero Vendor Lock-in | Free Tools Only');
@@ -639,6 +640,9 @@ export async function governanceCheck() {
   console.log(`Overall: ${allPassed ? '✅ ALL CHECKS PASSED' : '❌ SOME CHECKS FAILED'}`);
   console.log('═══════════════════════════════════════════════════════════\n');
   
+  if (returnResult) {
+    return { results, counts, duration, allPassed };
+  }
   if (!allPassed) {
     process.exit(1);
   }

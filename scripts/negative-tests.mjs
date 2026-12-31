@@ -12,6 +12,12 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { SECRET_PATTERNS, classifySecretMatch, reconcileCheckCounts } from './governance-check.mjs';
+import {
+  validateSelfReview,
+  validateIndependentReview,
+  validateScorecard,
+  validateReleaseGatesReport
+} from './governance-validators.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -478,6 +484,88 @@ async function testFrozenBaselineHeaderIntegrity() {
   return allMatch;
 }
 
+async function testMissingSelfReviewBlocked() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 5 Missing / Incomplete Self-Review');
+  let ok = true;
+  ok = logTest('Blocks empty self-review', !validateSelfReview('').valid) && ok;
+  ok = logTest('Blocks missing mandatory sections', !validateSelfReview('## SCOPE OF CHANGES\nMinimal edit').valid) && ok;
+  ok = logTest('Blocks unfilled template placeholder', !validateSelfReview('## SCOPE OF CHANGES\n[What problem does this change solve?]\n## ARCHITECTURE IMPACT\nNone\n## SECURITY IMPACT\nNone\n## DATABASE / API IMPACT\nNone\n## TESTS ACTUALLY EXECUTED\nDone\n## KNOWN DEFECTS AND LIMITATIONS\nNone').valid) && ok;
+  ok = logTest('Accepts complete self-review', validateSelfReview('## SCOPE OF CHANGES\nFixed check\n## ARCHITECTURE IMPACT\nNone\n## SECURITY IMPACT\nNo secrets\n## DATABASE / API IMPACT\nNone\n## TESTS ACTUALLY EXECUTED\nnpm run governance:check exit 0\n## KNOWN DEFECTS AND LIMITATIONS\nNone').valid) && ok;
+  return ok;
+}
+
+async function testIndependentReviewEnforcement() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 5 Independent Review Enforcement');
+  let ok = true;
+  const selfApproved = validateIndependentReview({
+    riskAreas: ['auth', 'security'],
+    implementer: 'alice',
+    independentReviewer: 'alice',
+    evidence: 'Reviewed diff',
+    verdict: 'APPROVE'
+  });
+  ok = logTest('Blocks self-approved high-risk change', !selfApproved.valid) && ok;
+
+  const missingReviewer = validateIndependentReview({
+    riskAreas: ['payments'],
+    implementer: 'alice',
+    evidence: 'Checked',
+    verdict: 'APPROVE'
+  });
+  ok = logTest('Blocks high-risk change without independent reviewer', !missingReviewer.valid) && ok;
+
+  const validReview = validateIndependentReview({
+    riskAreas: ['rls'],
+    implementer: 'alice',
+    independentReviewer: 'bob',
+    evidence: 'Verified RLS policy and negative tests',
+    verdict: 'APPROVE'
+  });
+  ok = logTest('Accepts valid independent review', validReview.valid) && ok;
+  return ok;
+}
+
+async function testScorecardEvidenceEnforcement() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 5 Scorecard Evidence & Disqualification Enforcement');
+  let ok = true;
+  const noEvidence = validateScorecard({
+    criteria: {
+      security: { score: 20, evidence: '' },
+      architecture: { score: 15, evidence: 'Read full src/lib/auth' }
+    }
+  });
+  ok = logTest('Awards 0 points when evidence missing', !noEvidence.valid && noEvidence.finalScore === 15) && ok;
+
+  const disqualified = validateScorecard({
+    criteria: {
+      security: { score: 20, evidence: 'Checked' }
+    },
+    disqualifications: ['Fabricated test result']
+  });
+  ok = logTest('Automatic disqualification forces score to 0', disqualified.disqualified && disqualified.finalScore === 0) && ok;
+  return ok;
+}
+
+async function testIncompleteReleaseGatesBlocked() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 5 Incomplete Release Gates Blocked');
+  const incomplete = [{ id: 1, definitionStatus: 'COMPLETE', executionStatus: 'PASS', evidenceStatus: 'UNVERIFIED' }];
+  const res = validateReleaseGatesReport(incomplete, { targetEnvironment: 'PRODUCTION' });
+  let ok = logTest('Blocks incomplete gate count (<11)', !res.valid && res.errors.some(e => e.includes('Expected exactly 11')));
+  ok = logTest('Blocks PASS without VERIFIED evidence', res.errors.some(e => e.includes('evidenceStatus VERIFIED'))) && ok;
+  return ok;
+}
+
+async function testUnauthorizedProductionApprovalBlocked() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 5 Unauthorized Automated Production Approval Blocked');
+  const gates = [];
+  for (let i = 1; i <= 10; i++) {
+    gates.push({ id: i, definitionStatus: 'COMPLETE', executionStatus: 'PASS', evidenceStatus: 'VERIFIED' });
+  }
+  gates.push({ id: 11, definitionStatus: 'COMPLETE', humanApprovalStatus: 'GRANTED', approver: 'bot' });
+  const res = validateReleaseGatesReport(gates, { isAutomated: true, targetEnvironment: 'PRODUCTION' });
+  return logTest('Blocks automated Gate 11 GRANT', !res.valid && res.errors.some(e => e.includes('Unauthorized automated approval blocked')));
+}
+
 export async function runNegativeTests() {
   console.log('═══════════════════════════════════════════════════════════');
   console.log('  ABF V5 GOVERNANCE ENFORCEMENT - NEGATIVE TESTS');
@@ -499,6 +587,11 @@ export async function runNegativeTests() {
   results.push(await testScannerClassification());
   results.push(await testCheckCountReconciliation());
   results.push(await testFrozenBaselineHeaderIntegrity());
+  results.push(await testMissingSelfReviewBlocked());
+  results.push(await testIndependentReviewEnforcement());
+  results.push(await testScorecardEvidenceEnforcement());
+  results.push(await testIncompleteReleaseGatesBlocked());
+  results.push(await testUnauthorizedProductionApprovalBlocked());
   
   console.log('\n═══════════════════════════════════════════════════════════');
   console.log('  NEGATIVE TEST SUMMARY');

@@ -61,3 +61,24 @@ Before modifying any file:
 8. **Documentation Maintenance:** Update only affected canonical docs; distinguish `VERIFIED`, `UNVERIFIED`, `IMPLEMENTED`, `NOT IMPLEMENTED`, `PRODUCTION VERIFIED`, and `NOT PRODUCTION VERIFIED`.
 9. **Escalation Rule:** If required source code, backend repos, credentials, or evidence are unavailable, **stop and mark `UNVERIFIED`** instead of guessing or bypassing safeguards.
 10. **Protected Assets:** Never commit directly to `main`; never alter DR checkpoint branch `feat/abf-v5-dr-final-checkpoint-20261231`, tag `abf-v5-dr-checkpoint-20261231`, or `.github/workflows/prod-daily-backup.yml` without explicit owner approval.
+
+---
+
+## 5. Unified 12-Stage Workflow & Executable Enforcement (Phase 5)
+
+Every developer and AI agent follows this vendor-neutral sequence:
+
+```text
+REQUIREMENT -> TASK CLASSIFICATION -> ARCHITECTURE/IMPACT REVIEW -> SPECIALIST ROUTING
+-> IMPLEMENTATION -> DEVELOPER SELF-REVIEW -> AUTOMATED GOVERNANCE CHECKS -> TESTING
+-> INDEPENDENT REVIEW (high-risk) -> QUALITY SCORECARD -> RELEASE GATE VALIDATION -> HUMAN APPROVAL
+```
+
+Executable commands (₹0 cost, Node.js built-ins only):
+- `npm run governance:check` — runs `GOV-01`–`GOV-16` with reconciled `Total = PASS + FAIL + SKIP`
+- `npm run governance:negative-tests` — verifies violation blocking across all negative-test suites
+- `node scripts/governance.mjs workflow` — prints the 12-stage workflow
+- `node scripts/governance.mjs evidence` — writes redacted JSON evidence to `artifacts/governance-evidence/latest.json`
+- `node scripts/governance.mjs self-review | independent-review | scorecard | release-gates` — generates required templates and validates Gate 1–11 separation
+- Non-production CI: `.github/workflows/governance-ci.yml` (read-only permissions; never touches Production)
+- Optional local hook: `scripts/pre-commit-governance.sh` (manual opt-in)
