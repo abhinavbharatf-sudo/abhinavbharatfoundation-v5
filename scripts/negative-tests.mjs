@@ -8,8 +8,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { SECRET_PATTERNS, classifySecretMatch, reconcileCheckCounts } from './governance-check.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -399,6 +401,83 @@ async function testDisqualificationConditions() {
   return allDocumented;
 }
 
+async function testScannerClassification() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 4 Secret Scanner Classification');
+  let ok = true;
+
+  // Genuine credential MUST fail
+  const realCred = classifySecretMatch('src/crm/lib/api.ts', "password: 'RealProdPassword!9'", '');
+  ok = logTest('Real hardcoded password triggers FAIL', realCred.severity === 'FAIL') && ok;
+
+  // JWT-like credential MUST match SECRET_PATTERNS and fail
+  const fakeJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
+  const jwtMatched = SECRET_PATTERNS.some(p => p.regex.test(`const t = '${fakeJwt}';`));
+  const jwtVerdict = classifySecretMatch('src/example.ts', `const t = '${fakeJwt}';`, '');
+  ok = logTest('JWT-like credential detected and fails', jwtMatched && jwtVerdict.severity === 'FAIL') && ok;
+
+  // UI validation message classified as false positive
+  const valMsg = classifySecretMatch('src/modules/auth/components/LoginForm.tsx', "errors.password = 'Password is required.';", '');
+  ok = logTest('Validation message classified as FALSE_POSITIVE_VALIDATION', valMsg.severity === 'INFO' && valMsg.classification === 'FALSE_POSITIVE_VALIDATION') && ok;
+
+  // Storage-key constant classified as false positive
+  const storageKey = classifySecretMatch('src/modules/auth/constants/auth.constants.ts', "TOKEN: 'maha_agri_auth_token',", 'export const AUTH_STORAGE_KEYS = { TOKEN: \'maha_agri_auth_token\' };');
+  ok = logTest('Storage-key constant classified as FALSE_POSITIVE_STORAGE_KEY', storageKey.severity === 'INFO' && storageKey.classification === 'FALSE_POSITIVE_STORAGE_KEY') && ok;
+
+  // Dev mock token WITHOUT env guard MUST STILL FAIL
+  const unguardedMock = classifySecretMatch('src/unprotected.ts', "token: 'demo-token'", 'export const x = 1;');
+  ok = logTest('Unguarded demo-token triggers FAIL', unguardedMock.severity === 'FAIL') && ok;
+
+  // Dev mock token WITH env guard classified as DEV_ONLY_MOCK
+  const guardedMock = classifySecretMatch('src/lib/auth/AuthContext.tsx', "token: 'demo-token'", 'if (!stored && !isLiveSupabaseEnv) { }');
+  ok = logTest('Env-guarded demo-token classified as DEV_ONLY_MOCK', guardedMock.severity === 'INFO' && guardedMock.classification === 'DEV_ONLY_MOCK') && ok;
+
+  return ok;
+}
+
+async function testCheckCountReconciliation() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 4 Check-Count Reconciliation');
+  let ok = true;
+
+  const valid = reconcileCheckCounts([
+    { id: 'GOV-01', status: 'PASS' },
+    { id: 'GOV-02', status: 'FAIL' },
+    { id: 'GOV-03', status: 'SKIP' }
+  ], 3);
+  ok = logTest('Valid unique check counts pass reconciliation', valid.valid && valid.total === 3 && valid.pass === 1 && valid.fail === 1 && valid.skip === 1) && ok;
+
+  const duplicate = reconcileCheckCounts([
+    { id: 'GOV-01', status: 'PASS' },
+    { id: 'GOV-01', status: 'FAIL' }
+  ], 2);
+  ok = logTest('Rejects duplicate check IDs', !duplicate.valid && duplicate.duplicates.includes('GOV-01')) && ok;
+
+  const mismatch = reconcileCheckCounts([
+    { id: 'GOV-01', status: 'PASS' },
+    { id: 'GOV-02', status: 'PASS' }
+  ], 3);
+  ok = logTest('Rejects declared vs actual total mismatch', !mismatch.valid) && ok;
+
+  return ok;
+}
+
+async function testFrozenBaselineHeaderIntegrity() {
+  console.log('\n🔴 NEGATIVE TEST: Phase 4 Frozen Header Baseline Integrity');
+  const freezeDir = path.join(PROJECT_ROOT, 'artifacts', 'frozen-header-footer-baseline-20261227');
+  const sumsFile = path.join(freezeDir, 'SHA256SUMS.txt');
+  if (!fs.existsSync(sumsFile)) {
+    return logTest('SHA256SUMS.txt exists', false, 'Missing file');
+  }
+  const lines = fs.readFileSync(sumsFile, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  let allMatch = true;
+  for (const line of lines) {
+    const [expectedHash, relPath] = line.split(/\s{2,}/);
+    const fullPath = path.join(freezeDir, relPath);
+    const actualHash = crypto.createHash('sha256').update(fs.readFileSync(fullPath)).digest('hex').toUpperCase();
+    allMatch = logTest(`Byte-for-byte hash match: ${relPath}`, actualHash === expectedHash.toUpperCase()) && allMatch;
+  }
+  return allMatch;
+}
+
 export async function runNegativeTests() {
   console.log('═══════════════════════════════════════════════════════════');
   console.log('  ABF V5 GOVERNANCE ENFORCEMENT - NEGATIVE TESTS');
@@ -417,6 +496,9 @@ export async function runNegativeTests() {
   results.push(await testScorecardZeroEvidence());
   results.push(await testReleaseGateExecutionStatus());
   results.push(await testDisqualificationConditions());
+  results.push(await testScannerClassification());
+  results.push(await testCheckCountReconciliation());
+  results.push(await testFrozenBaselineHeaderIntegrity());
   
   console.log('\n═══════════════════════════════════════════════════════════');
   console.log('  NEGATIVE TEST SUMMARY');
