@@ -566,6 +566,47 @@ async function testUnauthorizedProductionApprovalBlocked() {
   return logTest('Blocks automated Gate 11 GRANT', !res.valid && res.errors.some(e => e.includes('Unauthorized automated approval blocked')));
 }
 
+async function testFrozenBaselineEolParity() {
+  console.log('\n🔴 NEGATIVE TEST: CI Cross-Platform EOL Parity for Frozen Baseline');
+  const gitattributesPath = path.join(PROJECT_ROOT, '.gitattributes');
+  if (!fs.existsSync(gitattributesPath)) {
+    return logTest('.gitattributes exists', false, 'Missing .gitattributes');
+  }
+  const attrs = fs.readFileSync(gitattributesPath, 'utf8');
+  const expectedRules = [
+    'artifacts/frozen-header-footer-baseline-20261227/original-footer/Footer.tsx text eol=crlf',
+    'artifacts/frozen-header-footer-baseline-20261227/original-header/Header.tsx text eol=lf',
+    'artifacts/frozen-header-footer-baseline-20261227/original-top-info-bar/TopInfoBar.tsx text eol=crlf',
+    'artifacts/frozen-header-footer-baseline-20261227/styles-and-assets/index.css text eol=crlf',
+    'artifacts/frozen-header-footer-baseline-20261227/styles-and-assets/Layout.tsx text eol=crlf',
+    'artifacts/frozen-header-footer-baseline-20261227/styles-and-assets/OfficialEmblems.tsx text eol=crlf'
+  ];
+  let ok = true;
+  for (const rule of expectedRules) {
+    ok = logTest(`EOL rule pinned: ${path.basename(rule.split(' ')[0])}`, attrs.includes(rule)) && ok;
+  }
+
+  // Simulate Linux CI checkout using eol=crlf / eol=lf rules on raw Git HEAD blobs
+  const freezeDir = path.join(PROJECT_ROOT, 'artifacts', 'frozen-header-footer-baseline-20261227');
+  const sumsFile = path.join(freezeDir, 'SHA256SUMS.txt');
+  const lines = fs.readFileSync(sumsFile, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  for (const line of lines) {
+    const [expectedHash, relPath] = line.split(/\s{2,}/);
+    const repoRel = `artifacts/frozen-header-footer-baseline-20261227/${relPath}`;
+    const blobRes = spawnSync('git', ['show', `HEAD:${repoRel}`], { cwd: PROJECT_ROOT, maxBuffer: 10 * 1024 * 1024 });
+    const rule = expectedRules.find(r => r.startsWith(`${repoRel} `)) || '';
+    let content = blobRes.stdout.toString('utf8');
+    if (rule.endsWith('eol=crlf')) {
+      content = content.replace(/\r?\n/g, '\r\n');
+    } else if (rule.endsWith('eol=lf')) {
+      content = content.replace(/\r\n/g, '\n');
+    }
+    const simHash = crypto.createHash('sha256').update(Buffer.from(content, 'utf8')).digest('hex').toUpperCase();
+    ok = logTest(`Simulated Linux CI checkout matches SHA256: ${relPath}`, simHash === expectedHash.toUpperCase()) && ok;
+  }
+  return ok;
+}
+
 export async function runNegativeTests() {
   console.log('═══════════════════════════════════════════════════════════');
   console.log('  ABF V5 GOVERNANCE ENFORCEMENT - NEGATIVE TESTS');
@@ -587,6 +628,7 @@ export async function runNegativeTests() {
   results.push(await testScannerClassification());
   results.push(await testCheckCountReconciliation());
   results.push(await testFrozenBaselineHeaderIntegrity());
+  results.push(await testFrozenBaselineEolParity());
   results.push(await testMissingSelfReviewBlocked());
   results.push(await testIndependentReviewEnforcement());
   results.push(await testScorecardEvidenceEnforcement());
