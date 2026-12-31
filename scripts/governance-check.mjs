@@ -183,6 +183,42 @@ async function checkMaskedPlaceholders() {
   return allPass;
 }
 
+export const ALLOWED_GOVERNANCE_BRANCHES = ['feat/universal-development-governance'];
+export const PROTECTED_BRANCHES = ['main', 'master', 'feat/abf-v5-dr-final-checkpoint-20261231'];
+
+/**
+ * Resolves effective branch across local checkouts, GitHub push, and detached pull_request HEAD.
+ */
+export function resolveCurrentBranch(gitBranch, env = process.env) {
+  const local = String(gitBranch || '').trim();
+  if (local) return { branch: local, source: 'git' };
+
+  const prHead = String(env.GITHUB_HEAD_REF || '').trim();
+  if (prHead) return { branch: prHead, source: 'GITHUB_HEAD_REF' };
+
+  const refName = String(env.GITHUB_REF_NAME || '').trim();
+  if (refName) return { branch: refName, source: 'GITHUB_REF_NAME' };
+
+  return { branch: '', source: 'detached-unknown' };
+}
+
+/**
+ * Strictly validates that a branch is NOT protected and IS an authorized governance branch.
+ */
+export function validateGovernanceBranch(branch) {
+  const name = String(branch || '').trim();
+  if (!name) {
+    return { valid: false, reason: 'Branch name is empty or unresolved detached HEAD' };
+  }
+  if (PROTECTED_BRANCHES.includes(name)) {
+    return { valid: false, reason: `Protected branch violation: ${name}` };
+  }
+  if (!ALLOWED_GOVERNANCE_BRANCHES.includes(name)) {
+    return { valid: false, reason: `Unauthorized branch: ${name}` };
+  }
+  return { valid: true, reason: `Authorized governance branch: ${name}` };
+}
+
 async function checkProtectedPaths() {
   console.log('\n🛡️  Checking protected paths are unmodified...');
   let allPass = true;
@@ -201,14 +237,15 @@ async function checkProtectedPaths() {
     allPass = logCheck(`Protected path unmodified: ${protectedPath}`, !violated) && allPass;
   }
   
-  // Also check that we're on the correct branch
+  // Also check that we're on an authorized governance branch (handles PR detached HEAD via GITHUB_HEAD_REF)
   const branchResult = spawnSync('git', ['branch', '--show-current'], {
     cwd: PROJECT_ROOT,
     encoding: 'utf8',
     shell: true
   });
-  const currentBranch = branchResult.stdout.trim();
-  allPass = logCheck('On governance branch (not main)', currentBranch === 'feat/universal-development-governance', `Current: ${currentBranch}`) && allPass;
+  const resolved = resolveCurrentBranch(branchResult.stdout);
+  const verdict = validateGovernanceBranch(resolved.branch);
+  allPass = logCheck('On governance branch (not main)', verdict.valid, `Current: ${resolved.branch || '(empty)'} [${resolved.source}]`) && allPass;
   
   return allPass;
 }

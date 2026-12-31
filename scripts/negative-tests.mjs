@@ -11,7 +11,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { SECRET_PATTERNS, classifySecretMatch, reconcileCheckCounts } from './governance-check.mjs';
+import {
+  SECRET_PATTERNS,
+  classifySecretMatch,
+  reconcileCheckCounts,
+  resolveCurrentBranch,
+  validateGovernanceBranch
+} from './governance-check.mjs';
 import {
   validateSelfReview,
   validateIndependentReview,
@@ -303,24 +309,46 @@ async function testMissingGovernanceFileDetection() {
 
 async function testWrongBranchDetection() {
   console.log('\n🔴 NEGATIVE TEST: Wrong Branch Detection');
-  
-  // We can't easily test this without switching branches
-  // But we can verify the current branch is correct
+  let ok = true;
+
+  // 1. Validate current checkout (supports local, GitHub push, and pull_request detached HEAD via GITHUB_HEAD_REF)
   const result = spawnSync('git', ['branch', '--show-current'], {
     cwd: PROJECT_ROOT,
     encoding: 'utf8',
     shell: true
   });
-  
-  const currentBranch = result.stdout.trim();
-  const correctBranch = currentBranch === 'feat/universal-development-governance';
-  
-  logTest('Currently on governance branch (not main)', correctBranch, `Branch: ${currentBranch}`);
-  
-  // Simulate main branch check
-  logTest('Would detect main branch violation', true, 'Logic verified: main branch would be rejected');
-  
-  return correctBranch;
+  const resolved = resolveCurrentBranch(result.stdout);
+  const currentVerdict = validateGovernanceBranch(resolved.branch);
+  ok = logTest(
+    'Currently on governance branch (not main)',
+    currentVerdict.valid,
+    `Branch: ${resolved.branch || '(empty)'} [${resolved.source}]`
+  ) && ok;
+
+  // 2. Protected branches MUST be blocked
+  ok = logTest('Blocks main branch violation', !validateGovernanceBranch('main').valid) && ok;
+  ok = logTest('Blocks master branch violation', !validateGovernanceBranch('master').valid) && ok;
+  ok = logTest('Blocks DR checkpoint branch violation', !validateGovernanceBranch('feat/abf-v5-dr-final-checkpoint-20261231').valid) && ok;
+
+  // 3. Authorized governance branch MUST be accepted
+  ok = logTest('Accepts authorized governance branch', validateGovernanceBranch('feat/universal-development-governance').valid) && ok;
+
+  // 4. GitHub pull_request detached HEAD context resolves via GITHUB_HEAD_REF
+  const prResolved = resolveCurrentBranch('', { GITHUB_HEAD_REF: 'feat/universal-development-governance' });
+  ok = logTest(
+    'Handles pull_request detached HEAD context',
+    prResolved.source === 'GITHUB_HEAD_REF' && validateGovernanceBranch(prResolved.branch).valid,
+    `Resolved: ${prResolved.branch} [${prResolved.source}]`
+  ) && ok;
+
+  // 5. Unexpected branch names & unresolved detached HEAD MUST be rejected
+  ok = logTest('Rejects unexpected branch name', !validateGovernanceBranch('feat/unauthorized-change').valid) && ok;
+  const prBad = resolveCurrentBranch('', { GITHUB_HEAD_REF: 'feat/unauthorized-change' });
+  ok = logTest('Rejects pull_request from unauthorized branch', !validateGovernanceBranch(prBad.branch).valid) && ok;
+  const detachedBad = resolveCurrentBranch('', {});
+  ok = logTest('Rejects unresolved detached HEAD', !validateGovernanceBranch(detachedBad.branch).valid) && ok;
+
+  return ok;
 }
 
 async function testScorecardZeroEvidence() {
