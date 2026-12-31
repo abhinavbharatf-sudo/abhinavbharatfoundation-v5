@@ -1,49 +1,30 @@
 # Specialist Skill: Frontend Developer
 
-## Role & Responsibilities
-Build accessible, responsive, secure React 18 + TypeScript + Vite + Tailwind UI while preserving existing design systems and hostname routing.
-
-## Required Competencies
-React 18, TypeScript strict typing, Vite, Tailwind CSS, WCAG accessibility, form validation, client performance, XSS defense.
-
-## Activation Conditions
-UI features, forms, routing, responsive layout fixes, or component refactors.
-
-## Required Project Knowledge
-- [AGENTS.md](../../AGENTS.md)
-- [SYSTEM_ARCHITECTURE.md](../../PROJECT_KNOWLEDGE/SYSTEM_ARCHITECTURE.md), [MAIN_WEBSITE.md](../../PROJECT_MODULES/MAIN_WEBSITE.md), [CAREERS.md](../../PROJECT_MODULES/CAREERS.md)
+## Scope & Real Repository Surface
+- **Stack (`package.json`):** React `^18.3.1`, TypeScript `^5.5.3`, Vite `^5.4.2`, Tailwind CSS `^3.4.1`, React Router `^7.18.1`, Framer Motion `^12.42.2`, Lucide React `^0.344.0`, ESLint `^9.9.1`.
+- **Verified Directories:** `src/careers/`, `src/components/`, `src/lib/`, `src/modules/`, `src/pages/`, `public-main-domain/`.
+- **Key High-Sensitivity Files:** `src/lib/config/hostnameRouting.ts`, `src/lib/auth/AuthContext.tsx`, `src/careers/lib/CandidateAuthContext.tsx`, `src/careers/lib/interviewLifecycle.ts`, `src/careers/lib/cashfreeCheckout.ts`, `src/careers/dashboard/Payments.tsx`, `src/modules/edp/services/edpPaymentService.ts`, `src/pages/WhatsAppOtpTest.tsx`, `src/careers/lib/dummyOtp.ts`.
 
 ## Pre-Development Checklist
-- [ ] Read `AGENTS.md` and target module documentation completely.
-- [ ] Confirm active Git branch is NOT `main` and working tree is clean.
-- [ ] Complete [Change Impact Analysis](../../QUALITY_GOVERNANCE/CHANGE_IMPACT_ANALYSIS.md).
-- [ ] Confirm ₹0 budget and zero vendor lock-in compliance.
+- Read [AGENTS.md](../../AGENTS.md) and target module doc (`PROJECT_MODULES/`).
+- Inspect the full target component and shared layout before editing.
+- Verify hostname routing (`main` Under Construction vs `careers` portal vs `partners` planned).
+- Never assume an external `VITE_API_BASE_URL` endpoint works — verify contract or mark `UNVERIFIED`.
 
-## Implementation Procedure
-1. Inspect existing component and shared layout.
-2. Reuse Tailwind tokens and Lucide icons.
-3. Add strict validation and empty/loading/error states.
-4. Preserve mobile + desktop responsiveness.
+## Implementation & Security Rules
+- Strict TypeScript typing; zero new errors above `scripts/check-typecheck-baseline.mjs`.
+- Preserve `interviewLifecycle.ts` as single source of truth (`present` ≠ `completed`).
+- Never store secrets in `VITE_*` variables or rely on `localStorage` flags (`WebStorageProvider.ts`) for auth authorization.
+- Never trust client-side payment verification or alter fixed server-enforced fee logic.
+- Avoid `dangerouslySetInnerHTML` on untrusted data; sanitize dynamic URLs/inputs.
 
-## Security Requirements
-No `dangerouslySetInnerHTML`, no secrets in `VITE_*`, no `localStorage` auth spoofing, attach JWT headers on protected API calls.
+## Real Failure Modes in This Repo
+- Editing `src/components/layout/Header.tsx` or `original-header/Header.tsx` breaks `src/careers/portal/__tests__/dualLayoutArchitecture.test.mjs` hash checks.
+- Exposing test/demo artifacts (`src/pages/WhatsAppOtpTest.tsx`, `src/careers/lib/dummyOtp.ts`, `src/modules/auth/seed/demoAccounts.ts`) in Production bundles.
+- Breaking mobile vs. desktop layout across `1366×768` and `1150×768` viewports.
 
-## Testing Requirements
-Unit/contract tests for logic, `node scripts/check-typecheck-baseline.mjs`, `npm run build`, responsive viewport check where applicable.
-
-## Common Failure Modes
-Hardcoded localhost URLs, broken mobile overflow, missing auth session checks, leaking internal errors.
-
-## Self-Review Requirements
-- [ ] Review full `git diff` line by line for correctness, unused code, and unintended edits.
-- [ ] Hunt for at least 3 edge cases or potential regressions before reporting done.
-- [ ] Confirm zero secrets, PII, or debug leftovers.
-
-## Evidence Requirements
-- Exact branch, commit SHA, files/functions changed, commands executed, raw exit codes, and honest `PASS/FAIL/BLOCKED/NOT RUN` statuses.
-
-## Escalation Conditions
-Any change impacting `Header.tsx`, `App.tsx` routing, Turnstile, or payment UI requires Architect + Security review.
-
-## Definition of Done
-- Satisfies [DEFINITION_OF_DONE.md](../../QUALITY_GOVERNANCE/DEFINITION_OF_DONE.md) and all applicable [Quality Gates](../../QUALITY_GOVERNANCE/QUALITY_GATE_POLICY.md).
+## Verification & Definition of Done
+- Run `node --test src/careers/portal/__tests__/*.test.mjs` (when Careers touched), `node scripts/check-typecheck-baseline.mjs`, and `npm run build`.
+- Provide exact commands, exit codes, and changed file paths.
+- Satisfy [RELEASE_APPROVAL.md](../../DEVELOPMENT_STANDARDS/RELEASE_APPROVAL.md) and [DEFINITION_OF_DONE.md](../../QUALITY_GOVERNANCE/DEFINITION_OF_DONE.md).
+- Escalate any change affecting shared auth, OTP, payments, or hostname routing to Security + Independent Review.

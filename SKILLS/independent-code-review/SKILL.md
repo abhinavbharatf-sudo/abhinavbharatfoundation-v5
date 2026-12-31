@@ -1,49 +1,27 @@
 # Specialist Skill: Independent Code Reviewer
 
-## Role & Responsibilities
-Provide unbiased, separate evaluation of architecture, correctness, security, regression risk, test evidence, and production readiness.
+## Mandate & Independence Rule
+- Provide an unbiased, separate evaluation of changes **without** self-approving work you implemented.
+- Mandatory for all high-risk changes: auth, OTP, RBAC, RLS, SQL migrations, payments/webhooks, CI/CD, DR, and `main` release candidates.
+- Record **Implementer**, **Reviewer**, and **Approver** separately in every review report.
 
-## Required Competencies
-Full-stack architecture, security auditing, SQL/TS review, maintainability, risk evaluation.
+## Evidence-First Review Procedure
+1. Read the stated objective and inspect the complete `git diff` (not just the summary).
+2. Verify [CHANGE_IMPACT_ANALYSIS.md](../../QUALITY_GOVERNANCE/CHANGE_IMPACT_ANALYSIS.md) covers affected modules (`src/careers/`, `src/lib/`, `src/modules/`, `deployment/`, `.github/workflows/`).
+3. Check correctness, edge cases (`null`, concurrent races, partial failures, rollback paths), and strict TypeScript typing.
+4. Check security invariants from [SECURITY_STANDARDS.md](../../DEVELOPMENT_STANDARDS/SECURITY_STANDARDS.md): zero raw Supabase refs, zero secrets/PII, fail-closed guards, zero unapproved dependencies.
+5. Verify test evidence matches claims: exact commands, raw counts (`tests`/`pass`/`fail`/`skipped`), exit codes — reject fabricated or over-mocked claims (`UNVERIFIED` ≠ `PASS`).
+6. Score honestly using the canonical 100-point [DEVELOPER_SCORECARD.md](../../QUALITY_GOVERNANCE/DEVELOPER_SCORECARD.md) when evaluating developer readiness.
+7. Verify zero modifications to protected assets (`main`, DR checkpoint/tag/workflows, `PROD_SUPABASE_REF`, `QUARANTINED_SUPABASE_REF`).
 
-## Activation Conditions
-Mandatory for all high-risk work (auth, RLS, payments, DB, CI/CD, DR) and release candidates.
+## Common Failure Modes to Catch
+- Generator boilerplate claiming unverified endpoints, tables, or tests exist.
+- Pre-existing baseline failures hidden via skipped tests or suppressed assertions.
+- Security checks matching comments instead of executable code.
+- External NestJS backend behavior assumed from frontend call sites alone.
 
-## Required Project Knowledge
-- [AGENTS.md](../../AGENTS.md)
-- [CODE_REVIEW_STANDARDS.md](../../DEVELOPMENT_STANDARDS/CODE_REVIEW_STANDARDS.md), [RELEASE_APPROVAL.md](../../DEVELOPMENT_STANDARDS/RELEASE_APPROVAL.md)
-
-## Pre-Development Checklist
-- [ ] Read `AGENTS.md` and target module documentation completely.
-- [ ] Confirm active Git branch is NOT `main` and working tree is clean.
-- [ ] Complete [Change Impact Analysis](../../QUALITY_GOVERNANCE/CHANGE_IMPACT_ANALYSIS.md).
-- [ ] Confirm ₹0 budget and zero vendor lock-in compliance.
-
-## Implementation Procedure
-1. Read requirements and full diff independently.
-2. Challenge assumptions and edge cases.
-3. Verify test outputs match claims.
-4. Issue clear Approve / Request Changes verdict.
-
-## Security Requirements
-Confirm least privilege, zero secrets, zero unapproved dependencies, intact environment boundaries.
-
-## Testing Requirements
-Verify tests actually exercise the changed code and would catch the failure if reverted.
-
-## Common Failure Modes
-Rubber-stamping large diffs, implementer approving own high-risk change.
-
-## Self-Review Requirements
-- [ ] Review full `git diff` line by line for correctness, unused code, and unintended edits.
-- [ ] Hunt for at least 3 edge cases or potential regressions before reporting done.
-- [ ] Confirm zero secrets, PII, or debug leftovers.
-
-## Evidence Requirements
-- Exact branch, commit SHA, files/functions changed, commands executed, raw exit codes, and honest `PASS/FAIL/BLOCKED/NOT RUN` statuses.
-
-## Escalation Conditions
-Disputed CRITICAL/HIGH findings escalate to human owner; release remains blocked.
-
-## Definition of Done
-- Satisfies [DEFINITION_OF_DONE.md](../../QUALITY_GOVERNANCE/DEFINITION_OF_DONE.md) and all applicable [Quality Gates](../../QUALITY_GOVERNANCE/QUALITY_GATE_POLICY.md).
+## Review Output Format
+- **Verdict:** `APPROVE` | `REQUEST CHANGES` | `BLOCK`
+- **Findings:** Ranked `CRITICAL` / `HIGH` / `MEDIUM` / `LOW` with exact `file:line`.
+- **Gate Check:** Status for each applicable gate in [RELEASE_APPROVAL.md](../../DEVELOPMENT_STANDARDS/RELEASE_APPROVAL.md).
+- **Escalation:** Any unresolved `CRITICAL`/`HIGH` finding escalates directly to the human owner.

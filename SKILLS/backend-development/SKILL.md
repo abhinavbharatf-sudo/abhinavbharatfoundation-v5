@@ -1,49 +1,24 @@
 # Specialist Skill: Backend Developer
 
-## Role & Responsibilities
-Design and maintain NestJS/TypeScript/Edge Function APIs, business logic, auth guards, structured errors, and idempotent integrations.
+> **Mandatory Repository Scope Notice:**  
+> "External NestJS backend repository is required for implementation-level verification. Backend architecture and endpoint references remain UNVERIFIED until the actual backend repository is inspected."
 
-## Required Competencies
-TypeScript, NestJS, Deno Edge Functions, REST design, JWT verification, rate limiting, idempotency, error handling.
+## Verified Frontend-Side Integration Points (Only What Exists Here)
+- External API base configuration: `src/lib/api/apiClient.ts`, `src/modules/edp/services/edpPaymentService.ts` (`VITE_API_BASE_URL`).
+- Supabase client / provider: `src/lib/supabase/client.ts`, `src/modules/master/providers/SupabaseMasterProvider.ts`.
+- WhatsApp messaging clients: `src/services/whatsappService.ts`, `src/services/whatsappTemplates.ts`, `src/services/whatapi.ts`.
+- Payment callers: `src/careers/lib/cashfreeCheckout.ts`, `src/careers/dashboard/Payments.tsx`, `src/modules/payments/paymentLedgerService.ts`, `src/modules/payments/services/FinancialLedgerEngineService.ts`.
+- **Absent from this workspace:** `backend/` directory, NestJS `package.json`, controllers, services, and `supabase/functions/` (note: EDBP Edge Function exists only on `feat/edbp-production-readiness`).
 
-## Activation Conditions
-New API endpoints, Edge Functions, payment/OTP services, or workflow business logic.
+## General Backend Engineering Standards (Apply Once Backend Repo Is Available)
+- Authenticate every protected route with verified JWT signatures (`exp`, `sub`, `alg`) and constant-time comparison.
+- Enforce strict server-side authorization & ownership checks — never trust client-supplied user IDs, roles, or amounts.
+- Validate all request payloads strictly; return explicit structured errors without leaking stack traces or SQL.
+- Enforce rate limiting on OTP, login, and payment endpoints.
+- Implement constant-time HMAC-SHA256 webhook verification over raw request body + `UNIQUE (event_id)` replay protection.
+- Fail closed on missing secrets/env vars — zero sandbox fallbacks or `sig_test` bypasses.
 
-## Required Project Knowledge
-- [AGENTS.md](../../AGENTS.md)
-- [API_ARCHITECTURE.md](../../PROJECT_KNOWLEDGE/API_ARCHITECTURE.md), [AUTHENTICATION_AUTHORIZATION.md](../../PROJECT_KNOWLEDGE/AUTHENTICATION_AUTHORIZATION.md)
-
-## Pre-Development Checklist
-- [ ] Read `AGENTS.md` and target module documentation completely.
-- [ ] Confirm active Git branch is NOT `main` and working tree is clean.
-- [ ] Complete [Change Impact Analysis](../../QUALITY_GOVERNANCE/CHANGE_IMPACT_ANALYSIS.md).
-- [ ] Confirm ₹0 budget and zero vendor lock-in compliance.
-
-## Implementation Procedure
-1. Define strict request/response schemas.
-2. Enforce auth guard & ownership checks before logic.
-3. Implement idempotent writes and explicit error codes.
-4. Never log sensitive payloads.
-
-## Security Requirements
-Fail closed on missing env/secrets, constant-time HMAC verification, rate limit sensitive routes, zero sandbox bypasses.
-
-## Testing Requirements
-Unit, integration, negative auth, invalid payload, and duplicate-event tests with exact exit codes.
-
-## Common Failure Modes
-Missing auth guard, non-atomic read-then-write, hardcoded fallback secrets, leaking stack traces.
-
-## Self-Review Requirements
-- [ ] Review full `git diff` line by line for correctness, unused code, and unintended edits.
-- [ ] Hunt for at least 3 edge cases or potential regressions before reporting done.
-- [ ] Confirm zero secrets, PII, or debug leftovers.
-
-## Evidence Requirements
-- Exact branch, commit SHA, files/functions changed, commands executed, raw exit codes, and honest `PASS/FAIL/BLOCKED/NOT RUN` statuses.
-
-## Escalation Conditions
-Any auth, payment, webhook, or cross-module API change escalates to Security Specialist + Independent Reviewer.
-
-## Definition of Done
-- Satisfies [DEFINITION_OF_DONE.md](../../QUALITY_GOVERNANCE/DEFINITION_OF_DONE.md) and all applicable [Quality Gates](../../QUALITY_GOVERNANCE/QUALITY_GATE_POLICY.md).
+## Verification & Escalation
+- Do **not** claim backend endpoints or NestJS services are verified unless inspected in the actual backend repo.
+- Escalate missing backend source, auth guards, or payment webhook code as `UNVERIFIED` before approving release.
+- Satisfy [SECURITY_STANDARDS.md](../../DEVELOPMENT_STANDARDS/SECURITY_STANDARDS.md) and [RELEASE_APPROVAL.md](../../DEVELOPMENT_STANDARDS/RELEASE_APPROVAL.md).

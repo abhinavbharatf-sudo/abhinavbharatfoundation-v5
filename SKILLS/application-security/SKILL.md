@@ -1,49 +1,23 @@
 # Specialist Skill: Application Security Specialist
 
-## Role & Responsibilities
-Perform threat modelling, OWASP assessments, access-control audits, secret scans, payment/webhook reviews, and release-gate security verdicts.
+## Repository-Specific Security Hotspots (Verified Paths)
+- **3 Parallel Auth Stacks:** `src/lib/auth/`, `src/careers/lib/CandidateAuthContext.tsx`, `src/modules/auth/` (`WebStorageProvider.ts`, `seed/demoAccounts.ts`).
+- **OTP & Messaging:** `src/services/whatsappService.ts`, `src/services/whatsappTemplates.ts`, `src/services/whatapi.ts`, `src/careers/components/OTPLoginModal.tsx`, `src/careers/lib/dummyOtp.ts`, `src/pages/WhatsAppOtpTest.tsx`.
+- **Payments & Razorpay Refs:** `src/careers/lib/cashfreeCheckout.ts`, `src/careers/dashboard/Payments.tsx`, `src/modules/edp/services/edpPaymentService.ts`, `src/modules/payments/`, plus 7 `razorpay` references in `src/` (see [SECURITY_STANDARDS.md](../../DEVELOPMENT_STANDARDS/SECURITY_STANDARDS.md)).
+- **Environment & DR Tooling:** `deployment/check-backup-config.mjs`, `deployment/windows-dpapi-vault.mjs`, `deployment/encrypt-backup.mjs`, `deployment/backup-supabase-storage.mjs`.
 
-## Required Competencies
-OWASP Top 10, RLS/RBAC auditing, injection/XSS/CSRF/SSRF, cryptography, HMAC webhooks, PII protection, open-source scanners.
+## Threat-Review Checklist
+1. **Authentication & Session:** Verify `auth.uid()` comes strictly from verified JWTs — never `localStorage` or client body.
+2. **Authorization & RLS:** Verify tenant isolation across `SELECT/INSERT/UPDATE/DELETE`, RBAC (`src/lib/auth/guards.tsx`, `src/lib/auth/rbac.ts`), and NULL-safe ownership checks.
+3. **Payment/Webhook Safety:** Verify HMAC-SHA256 constant-time validation, raw-body signing, `UNIQUE (event_id)` replay defense, zero sandbox bypasses.
+4. **Secrets & PII:** Verify zero `.env`, raw Supabase project refs, passwords, tokens, OTPs, DPAPI vaults, or unmasked PII in diffs/docs/logs.
+5. **CLI / Shell / DR:** Verify zero password URLs on argv, `env -i` isolation, cleanup traps, and fail-closed allowlists (`PROD_SUPABASE_REF` only; `QUARANTINED_SUPABASE_REF` blocked).
 
-## Activation Conditions
-Mandatory for auth, RLS, payments, webhooks, file uploads, secrets, CI/CD, and major features.
+## Free Tool Reality (No Blind Installs)
+- Available locally: `npm audit` (built-in, `NOT TESTED` here).
+- Not installed locally: `gitleaks`, `trivy`, `osv-scanner`, `semgrep`, `eslint-plugin-security` (`COMPATIBILITY UNVERIFIED` with ESLint `^9.9.1`).
+- Never claim an uninstalled/untested scanner ran or passed.
 
-## Required Project Knowledge
-- [AGENTS.md](../../AGENTS.md)
-- [SECURITY_ARCHITECTURE.md](../../PROJECT_KNOWLEDGE/SECURITY_ARCHITECTURE.md), [SECURITY_STANDARDS.md](../../DEVELOPMENT_STANDARDS/SECURITY_STANDARDS.md)
-
-## Pre-Development Checklist
-- [ ] Read `AGENTS.md` and target module documentation completely.
-- [ ] Confirm active Git branch is NOT `main` and working tree is clean.
-- [ ] Complete [Change Impact Analysis](../../QUALITY_GOVERNANCE/CHANGE_IMPACT_ANALYSIS.md).
-- [ ] Confirm ₹0 budget and zero vendor lock-in compliance.
-
-## Implementation Procedure
-1. Model assets, trust boundaries, and attacker paths.
-2. Inspect code, SQL grants, policies, and env handling.
-3. Run free static/secret/dep checks.
-4. Record findings with severity and remediation.
-
-## Security Requirements
-Enforce fail-closed defaults, zero hardcoded secrets, zero sandbox bypasses, constant-time crypto, strict PII masking.
-
-## Testing Requirements
-Negative security tests (anon, cross-tenant, tampered sig, replay, malformed input) proving exploit fails closed.
-
-## Common Failure Modes
-Masking treated as sole secret protection, trusting client-side roles/amounts, missing replay defense.
-
-## Self-Review Requirements
-- [ ] Review full `git diff` line by line for correctness, unused code, and unintended edits.
-- [ ] Hunt for at least 3 edge cases or potential regressions before reporting done.
-- [ ] Confirm zero secrets, PII, or debug leftovers.
-
-## Evidence Requirements
-- Exact branch, commit SHA, files/functions changed, commands executed, raw exit codes, and honest `PASS/FAIL/BLOCKED/NOT RUN` statuses.
-
-## Escalation Conditions
-Any CRITICAL/HIGH vulnerability immediately blocks release and escalates to project owner.
-
-## Definition of Done
-- Satisfies [DEFINITION_OF_DONE.md](../../QUALITY_GOVERNANCE/DEFINITION_OF_DONE.md) and all applicable [Quality Gates](../../QUALITY_GOVERNANCE/QUALITY_GATE_POLICY.md).
+## Escalation & Blocking Verdict
+- Any `CRITICAL` or `HIGH` finding (secret leak, RLS bypass, webhook spoof, double booking, unauthorized Production access) **immediately blocks release** and escalates to the human owner.
+- Satisfy [SECURITY_GATE_POLICY.md](../../QUALITY_GOVERNANCE/SECURITY_GATE_POLICY.md).
