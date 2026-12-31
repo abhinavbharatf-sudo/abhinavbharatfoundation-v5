@@ -330,20 +330,27 @@ async function testWrongBranchDetection() {
   ok = logTest('Blocks master branch violation', !validateGovernanceBranch('master').valid) && ok;
   ok = logTest('Blocks DR checkpoint branch violation', !validateGovernanceBranch('feat/abf-v5-dr-final-checkpoint-20261231').valid) && ok;
 
-  // 3. Authorized governance branch MUST be accepted
-  ok = logTest('Accepts authorized governance branch', validateGovernanceBranch('feat/universal-development-governance').valid) && ok;
+  // 3. Documented GIT_WORKFLOW.md development branch patterns MUST be accepted
+  ok = logTest('Accepts valid docs branch', validateGovernanceBranch('docs/baseline-refresh-and-dr-verify').valid) && ok;
+  ok = logTest('Accepts valid feat branch', validateGovernanceBranch('feat/universal-development-governance').valid) && ok;
+  ok = logTest('Accepts valid fix branch', validateGovernanceBranch('fix/edbp-webhook-secret').valid) && ok;
+  ok = logTest('Accepts valid chore branch', validateGovernanceBranch('chore/update-docs').valid) && ok;
+  ok = logTest('Accepts valid ci branch', validateGovernanceBranch('ci/node24-actions').valid) && ok;
 
   // 4. GitHub pull_request detached HEAD context resolves via GITHUB_HEAD_REF
-  const prResolved = resolveCurrentBranch('', { GITHUB_HEAD_REF: 'feat/universal-development-governance' });
+  const prResolved = resolveCurrentBranch('', { GITHUB_HEAD_REF: 'docs/baseline-refresh-and-dr-verify' });
   ok = logTest(
     'Handles pull_request detached HEAD context',
     prResolved.source === 'GITHUB_HEAD_REF' && validateGovernanceBranch(prResolved.branch).valid,
     `Resolved: ${prResolved.branch} [${prResolved.source}]`
   ) && ok;
 
-  // 5. Unexpected branch names & unresolved detached HEAD MUST be rejected
-  ok = logTest('Rejects unexpected branch name', !validateGovernanceBranch('feat/unauthorized-change').valid) && ok;
-  const prBad = resolveCurrentBranch('', { GITHUB_HEAD_REF: 'feat/unauthorized-change' });
+  // 5. Invalid, empty, malformed, unauthorized PR, and unresolved detached HEAD MUST be rejected
+  ok = logTest('Rejects invalid branch prefix', !validateGovernanceBranch('random/unauthorized-change').valid) && ok;
+  ok = logTest('Rejects empty scope branch name', !validateGovernanceBranch('feat/').valid) && ok;
+  ok = logTest('Rejects malformed branch name', !validateGovernanceBranch('feat/Bad Space!').valid) && ok;
+  ok = logTest('Rejects empty branch name', !validateGovernanceBranch('').valid) && ok;
+  const prBad = resolveCurrentBranch('', { GITHUB_HEAD_REF: 'random/unauthorized-change' });
   ok = logTest('Rejects pull_request from unauthorized branch', !validateGovernanceBranch(prBad.branch).valid) && ok;
   const detachedBad = resolveCurrentBranch('', {});
   ok = logTest('Rejects unresolved detached HEAD', !validateGovernanceBranch(detachedBad.branch).valid) && ok;
