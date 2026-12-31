@@ -1,0 +1,7 @@
+# Enforce exact recorded line endings matching SHA256SUMS.txt across Windows, macOS, and Linux CI
+artifacts/frozen-header-footer-baseline-20261227/original-footer/Footer.tsx text eol=crlf
+artifacts/frozen-header-footer-baseline-20261227/original-header/Header.tsx text eol=lf
+artifacts/frozen-header-footer-baseline-20261227/original-top-info-bar/TopInfoBar.tsx text eol=crlf
+artifacts/frozen-header-footer-baseline-20261227/styles-and-assets/index.css text eol=crlf
+artifacts/frozen-header-footer-baseline-20261227/styles-and-assets/Layout.tsx text eol=crlf
+artifacts/frozen-header-footer-baseline-20261227/styles-and-assets/OfficialEmblems.tsx text eol=crlf

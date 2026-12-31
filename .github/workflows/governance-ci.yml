@@ -1,0 +1,48 @@
+name: Governance Validation (Non-Production)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - 'feat/universal-development-governance'
+      - 'feat/governance-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  governance-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies (existing lockfile only)
+        run: npm ci
+
+      - name: Run governance negative tests
+        run: node scripts/governance.mjs negative-tests
+
+      - name: Run release gate validation
+        run: node scripts/governance.mjs release-gates
+
+      - name: Run TypeScript baseline ratchet
+        run: node scripts/check-typecheck-baseline.mjs
+
+      - name: Run Careers portal test suite
+        run: node --test src/careers/portal/__tests__/*.test.mjs
+
+      - name: Run Deployment/DR unit tests
+        run: node --test deployment/__tests__/*.test.mjs
+
+      - name: Run production Vite build check
+        run: npm run build
