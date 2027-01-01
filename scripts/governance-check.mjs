@@ -184,6 +184,7 @@ async function checkMaskedPlaceholders() {
 }
 
 export const ALLOWED_GOVERNANCE_BRANCHES = ['feat/universal-development-governance'];
+export const ALLOWED_BRANCH_PATTERN = /^(feat|fix|chore|docs|ci)\/[a-z0-9][a-z0-9._-]*$/;
 export const PROTECTED_BRANCHES = ['main', 'master', 'feat/abf-v5-dr-final-checkpoint-20261231'];
 
 /**
@@ -203,7 +204,9 @@ export function resolveCurrentBranch(gitBranch, env = process.env) {
 }
 
 /**
- * Strictly validates that a branch is NOT protected and IS an authorized governance branch.
+ * Strictly validates that a branch is NOT protected and matches the documented
+ * DEVELOPMENT_STANDARDS/GIT_WORKFLOW.md naming policy (feat|fix|chore|docs|ci/<scope>).
+ * Protected branch checks ALWAYS run first so DR checkpoint (feat/...) stays blocked.
  */
 export function validateGovernanceBranch(branch) {
   const name = String(branch || '').trim();
@@ -213,10 +216,10 @@ export function validateGovernanceBranch(branch) {
   if (PROTECTED_BRANCHES.includes(name)) {
     return { valid: false, reason: `Protected branch violation: ${name}` };
   }
-  if (!ALLOWED_GOVERNANCE_BRANCHES.includes(name)) {
-    return { valid: false, reason: `Unauthorized branch: ${name}` };
+  if (!ALLOWED_BRANCH_PATTERN.test(name)) {
+    return { valid: false, reason: `Branch does not match GIT_WORKFLOW.md policy (feat|fix|chore|docs|ci/<scope>): ${name}` };
   }
-  return { valid: true, reason: `Authorized governance branch: ${name}` };
+  return { valid: true, reason: `Authorized development branch: ${name}` };
 }
 
 async function checkProtectedPaths() {
